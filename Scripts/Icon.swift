@@ -58,9 +58,35 @@ private func icon(pixels: Int) -> Data {
     return image.representation(using: .png, properties: [:])!
 }
 
+// Optional 2:1 repository card using the same artwork as the app bundle.
+private func repositoryCard() -> Data {
+    let card = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1280, pixelsHigh: 640,
+        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+        bytesPerRow: 0, bitsPerPixel: 0)!
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: card)!
+    let rect = NSRect(x: 0, y: 0, width: 1280, height: 640)
+    NSGradient(colors: [color(0x301216), color(0x161417), color(0x0C0D10)])!.draw(in: rect, angle: -14)
+    NSImage(data: icon(pixels: 512))!.draw(in: NSRect(x: 48, y: 118, width: 404, height: 404))
+    func line(_ value: String, y: CGFloat, size: CGFloat, weight: NSFont.Weight, ink: Int) {
+        let label = NSAttributedString(string: value, attributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color(ink)
+        ])
+        label.draw(at: CGPoint(x: 488, y: y))
+    }
+    line("Simple Toolkit", y: 310, size: 96, weight: .bold, ink: 0xFFF9F6)
+    line("Eight native utilities for Mac", y: 238, size: 48, weight: .medium, ink: 0xCDC7CA)
+    return card.representation(using: .png, properties: [:])!
+}
+
 @main
 struct RenderIcon {
     static func main() throws {
+        if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--social" {
+            try repositoryCard().write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+            return
+        }
         let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
         for size in [16, 32, 128, 256, 512] {
             for scale in [1, 2] {

@@ -36,7 +36,7 @@ Find something you copied three steps ago. Fix a sentence typed in the wrong key
 <details>
 <summary>Preview clipboard history and search</summary>
 
-<p align="center"><img src="docs/images/history.png" width="639" alt="Clipboard history with a side preview of a copied image and its source application"></p>
+<p align="center"><img src="docs/images/history-en.png" width="639" alt="Clipboard history with a side preview of a copied image and its source application"></p>
 
 </details>
 

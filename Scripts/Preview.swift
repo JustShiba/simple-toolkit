@@ -443,7 +443,8 @@ struct Preview {
         let shortSize = picker.preview.panel.frame.size
         precondition(shortSize.width > 0 && shortSize.height > 0 && shortSize.width < 338 && shortSize.height < 132)
         try snapshot("history-short", picker.preview.panel.contentView)
-        func pairSnapshot(_ name: String) throws {
+        func pairSnapshot(_ name: String, using source: HistoryPicker? = nil) throws {
+            let picker = source ?? picker
             let frame = picker.panel.frame.union(picker.preview.panel.frame)
             let data = NSImage(size: frame.size, flipped: false) { _ in
                 for box in [picker.panel, picker.preview.panel] {
@@ -575,6 +576,40 @@ struct Preview {
         precondition(field.stringValue == "завтра" && results.numberOfRows == 1)
         precondition(typing.panel.firstResponder === input && field.frame.maxY <= typing.panel.frame.height)
         typing.dismiss()
+        Localization.use(.en)
+        toolkit.theme = .dark
+        let demoHistory = ClipboardService(defaults: defaults, access: access, editor: SelectionEditor(),
+                                           storageURL: folder.appendingPathComponent("english-demo.db"))
+        var populated = false
+        Task {
+            let items = ["Friday checklist", "https://developer.apple.com/design/", "Shopping list",
+                         "Meeting notes", "Brief.pdf", "Image", "Tomorrow at 10 AM", "Sounds good, thanks!"]
+            for (index, item) in items.enumerated() {
+                let source = index.isMultiple(of: 2) ? ClipSource(bundle: "com.apple.Notes", name: "Notes")
+                    : ClipSource(bundle: "com.apple.Safari", name: "Safari")
+                let flavor: ClipPayload.Flavor
+                switch index {
+                case 5: flavor = .init(type: "public.png", data: image)
+                case 4: flavor = .init(type: "public.file-url", data: URL(fileURLWithPath: "/tmp/Brief.pdf").dataRepresentation)
+                default: flavor = .init(type: "public.utf8-plain-text", data: Data(item.utf8))
+                }
+                _ = try await demoHistory.store.insert(.init(items: [[flavor]]), from: source, at: Date())
+            }
+            populated = true
+        }
+        let limit = Date().addingTimeInterval(4)
+        while !populated && Date() < limit { settle() }
+        precondition(populated)
+        let demoPicker = HistoryPicker(service: demoHistory) { _ in false }
+        demoHistory.present(demoPicker, at: NSPoint(x: area.midX - 250, y: area.midY + 150))
+        settle()
+        settle()
+        demoPicker.highlight(2)
+        settle()
+        settle()
+        try pairSnapshot("history-menu-en", using: demoPicker)
+        demoPicker.dismiss()
+        Localization.use(.ru)
         toolkit.theme = .system
         precondition(app.appearance == nil)
         print("Immediate search, focus, appearance and theme switching OK")
