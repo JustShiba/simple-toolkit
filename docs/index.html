@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simple Toolkit for macOS</title>
+  <meta name="description" content="Search clipboard history, fix keyboard layouts, preview windows, measure pixels and edit images from your Mac’s menu bar. No account or cloud sync.">
+  <link rel="canonical" href="https://justshiba.github.io/simple-toolkit/">
+  <link rel="icon" href="images/fox.png">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://justshiba.github.io/simple-toolkit/">
+  <meta property="og:title" content="Simple Toolkit for macOS">
+  <meta property="og:description" content="Search clipboard history, fix keyboard layouts, preview windows, measure pixels and edit images from your Mac’s menu bar. No account or cloud sync.">
+  <meta property="og:image" content="https://justshiba.github.io/simple-toolkit/images/social.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="Simple Toolkit — Eight native utilities for Mac">
+  <meta name="twitter:card" content="summary_large_image">
+  <style>
+    :root { color-scheme: light dark; --bg:#f9f8f7; --ink:#191719; --sub:#615b60; --panel:#ffffffd9;
+      --line:#2313211c; --red:#ab1a25; --glow:#f6dad6; --shade:#43101817; }
+    @media (prefers-color-scheme:dark) {
+      :root { --bg:#131214; --ink:#faf8f8; --sub:#bbb6bb; --panel:#242326e8; --line:#ffffff1a;
+        --red:#ff817f; --glow:#411d23; --shade:#0004; }
+    }
+    * { box-sizing:border-box }
+    body { margin:0; color:var(--ink); background:radial-gradient(ellipse 52% 62% at 80% 47%,var(--glow),transparent),var(--bg);
+      font:16px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif; -webkit-font-smoothing:antialiased }
+    .page { width:min(1090px,90%); min-height:100svh; margin:auto; display:flex; flex-direction:column }
+    header,footer,nav,.brand,.download,summary { display:flex; align-items:center }
+    header,footer { justify-content:space-between; gap:18px; padding:24px 0 }
+    nav { gap:22px; flex-wrap:wrap }
+    .brand { gap:10px; font-size:20px; font-weight:650; letter-spacing:-.7px }
+    .brand img { margin-left:-5px }
+    a { color:inherit; text-decoration:none }
+    nav a,footer { font-size:14px; color:var(--sub) }
+    a:hover,summary:hover { color:var(--red) }
+    main { flex:1; display:grid; grid-template-columns:1.04fr 1fr; gap:7%; align-items:center; padding:50px 0 70px }
+    h1 { font-size:clamp(48px,5.75vw,76px); line-height:1.02; letter-spacing:-.065em; margin:0; font-weight:700 }
+    h1 span { color:var(--red) }
+    .intro { font-size:clamp(18px,1.6vw,21px); max-width:440px; margin:25px 0 30px; color:var(--sub); letter-spacing:-.02em }
+    .download { background:#b01c28; box-shadow:0 4px 10px var(--shade); font-weight:600; color:white; width:fit-content;
+      padding:14px 23px; border-radius:15px; gap:11px }
+    .download:hover { color:white; background:#951521 }
+    .compat { color:var(--sub); font-size:14px; margin:14px 0 0 }
+    .install { margin-top:14px; max-width:420px; color:var(--sub); font-size:14px }
+    .install a { text-decoration:underline }
+    summary { cursor:pointer; list-style:none; gap:8px }
+    summary::-webkit-details-marker { display:none }
+    summary::after { content:""; width:6px; height:6px; border:solid currentColor; border-width:1.6px 1.6px 0 0;
+      transform:rotate(45deg); opacity:.65; margin-right:4px; flex:none }
+    [open]>summary::after { transform:rotate(135deg) }
+    .tools { background:var(--panel); border:1px solid var(--line); border-radius:24px; box-shadow:0 16px 54px var(--shade);
+      padding:8px 26px; align-self:center }
+    .tools details+details { border-top:1px solid var(--line) }
+    .tools summary { gap:14px; font-weight:600; font-size:17px; padding:16px 0; letter-spacing:-.025em }
+    .tools summary::after { margin-left:auto }
+    svg { width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+    .tools svg { width:23px; height:23px; color:var(--red); flex:none }
+    .tools p { margin:-4px 12px 17px 37px; font-size:15px; color:var(--sub) }
+    kbd { font:inherit; white-space:nowrap; font-weight:600; color:var(--ink) }
+    footer { border-top:1px solid var(--line); flex-wrap:wrap }
+    @media(max-width:800px) {
+      main { grid-template-columns:1fr; gap:38px; padding:32px 0 45px }
+      .page { width:min(540px,89%) }
+      h1 { font-size:clamp(43px,10.8vw,60px) }
+      .brand { font-size:18px; gap:5px }
+      .tools { padding:5px 19px }
+      nav { gap:15px }
+      .intro { margin:20px 0 24px }
+      header nav a:first-child { display:none }
+    }
+  </style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div class="brand"><img src="images/fox.png" width="46" height="46" alt="">Simple Toolkit</div>
+    <nav aria-label="Project">
+      <a href="https://github.com/JustShiba/simple-toolkit/releases/latest">Release notes</a>
+      <a href="https://github.com/JustShiba/simple-toolkit">GitHub ↗</a>
+    </nav>
+  </header>
+  <main>
+    <section>
+      <h1>Eight tools.<br><span>One menu bar.</span></h1>
+      <p class="intro">Find a previous copy, fix a mistyped sentence or jump to the right window. Turn on just the tools you use. Your files stay on your Mac.</p>
+      <a class="download" href="https://github.com/JustShiba/simple-toolkit/releases/latest/download/Simple-Toolkit.zip">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Download for macOS
+      </a>
+      <p class="compat">macOS 13 or later · Apple Silicon &amp; Intel</p>
+      <details class="install">
+        <summary>First launch and installation</summary>
+        <p>Unzip the download, move Simple Toolkit to Applications and open it. Enable the services you want and grant their permissions.</p>
+        <p>The app is locally signed and has not been notarized by Apple. If macOS blocks first launch, check the <a href="https://github.com/JustShiba/simple-toolkit/releases/latest">release checksum</a> and read <a href="https://support.apple.com/en-us/102445">Apple’s guide</a>.</p>
+      </details>
+    </section>
+    <section class="tools" aria-label="Explore all eight tools">
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="2"/><path d="M8 5H5a1 1 0 0 0-1 1v15h16V6a1 1 0 0 0-1-1h-3M8 12h8m-8 4h5"/></svg>Clipboard history</summary>
+        <p>Press <kbd>⇧⌘V</kbd> and type to search. Preview text, files and images before pasting. Regular <kbd>⌘V</kbd> still pastes the latest item.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8"/></svg>Text tools</summary>
+        <p>Select text and release <kbd>⌃⌥⌘</kbd> to correct the keyboard layout or <kbd>⇧⌥⌘</kbd> to switch case.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="15" height="12" rx="2"/><rect x="7" y="9" width="15" height="11" rx="2" fill="var(--bg)"/><path d="M7 13h15"/></svg>Windows &amp; Dock</summary>
+        <p>Hover over a Dock icon for window previews. Use <kbd>⌥Tab</kbd> to switch windows or press Space while switching to search.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg>Mouse &amp; trackpad</summary>
+        <p>Set scrolling direction and speed separately for each device. Adjust wheel steps, smoothing and trackpad momentum.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 16 14-14 6 6L8 22zM6 12l3 3m0-6 2 2m1-5 3 3"/></svg>Screen ruler</summary>
+        <p>Press <kbd>⌃⌥R</kbd> and drag to measure pixels. Return copies the dimensions and C copies the color under the pointer.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h14v4a7 7 0 0 1-14 0zM17 10h2a3 3 0 0 1 0 6h-2M6 3v2m4-2v2m4-2v2M3 21h15"/></svg>Keep awake</summary>
+        <p>Prevent automatic sleep during a presentation or download. Set a timer or stop when your battery runs low.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-5m5 5V5m5 11V8"/></svg>Mac monitor</summary>
+        <p>Show CPU, GPU, memory, disk, network, battery and world clocks together in your menu bar.</p>
+      </details>
+      <details>
+        <summary><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><circle cx="8" cy="9" r="2"/><path d="m3 18 5-4 3 2 5-6 6 6"/></svg>Image editor</summary>
+        <p>Select images in Finder and press <kbd>⌃⌥I</kbd>. Crop, resize and convert them together, or copy a finished image straight to the clipboard.</p>
+      </details>
+    </section>
+  </main>
+  <footer>
+    <nav aria-label="Guides">
+      <a href="https://github.com/JustShiba/simple-toolkit#readme">English</a>
+      <a lang="ru" href="https://github.com/JustShiba/simple-toolkit/blob/main/docs/ru.md">Русский</a>
+      <a lang="uk" href="https://github.com/JustShiba/simple-toolkit/blob/main/docs/uk.md">Українська</a>
+    </nav>
+    <nav aria-label="Support">
+      <a href="https://github.com/JustShiba/simple-toolkit/blob/main/docs/privacy.md">Privacy</a>
+      <a href="https://github.com/JustShiba/simple-toolkit/issues">Feedback</a>
+    </nav>
+  </footer>
+</div>
+</body>
+</html>
