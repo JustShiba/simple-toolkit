@@ -6,9 +6,11 @@
   <p>macOS 13+ · Apple Silicon &amp; Intel · Swift &amp; AppKit</p>
 </div>
 
-Copy a screenshot, press **⌃⌥I**, paste with **⌘V**, crop it and press **⌘C**. Paste the result straight into a chat. You can also select photos in Finder and use the same shortcut to resize or convert them together.
+Find something you copied three steps ago. Fix a sentence typed in the wrong keyboard layout. Jump to the right window, measure a gap on screen or check your Mac’s load without leaving your work.
 
-![Simple Toolkit image editor, with a transparent image and WebP export at 50 percent](docs/images/editor.png)
+**Pick the tools you use.** Each has its own switch and settings. Active tools appear in the sidebar, and the fox in the menu bar keeps them within reach.
+
+<p align="center"><img src="docs/images/services-list-en.png" width="655" alt="The eight services in Simple Toolkit, each with its own settings and switch"></p>
 
 ## Install
 
@@ -24,14 +26,28 @@ Copy a screenshot, press **⌃⌥I**, paste with **⌘V**, crop it and press **�
 | --- | --- |
 | Clipboard history | Press **⇧⌘V**, type to search, then press Return. Preview text, files and images. Regular **⌘V** still pastes the latest item. |
 | Text tools | Select text and release **⌃⌥⌘** to fix the keyboard layout, for example `ghbdtn` → `привет`. **⇧⌥⌘** switches case. |
-| Images | Crop, resize and export JPEG, PNG, WebP, lossless WebP, ICO, HEIC, TIFF, GIF, BMP and AVIF where supported. Preview the encoded result before saving. |
 | Screen ruler | Press **⌃⌥R** and drag. Use arrow keys for pixel adjustments. Return copies dimensions, C copies a color, Esc cancels. |
 | Windows & Dock | Hover over a Dock icon for previews or use **⌥Tab** to switch windows. Press Space to search. |
 | Mouse & trackpad | Tune direction, speed, wheel steps, smoothing and trackpad momentum independently. |
 | Keep awake | Keep the Mac awake during a presentation or download. Set a timer or battery threshold. |
 | Mac monitor | Combine CPU, GPU, memory, disk, network, battery and world clocks in the menu bar. |
+| Images | Crop, resize and export JPEG, PNG, WebP, lossless WebP, ICO, HEIC, TIFF, GIF, BMP and AVIF where supported. Preview the encoded result before saving. |
+
+<details>
+<summary>Preview clipboard history and search</summary>
 
 <p align="center"><img src="docs/images/history.png" width="639" alt="Clipboard history with a side preview of a copied image and its source application"></p>
+
+</details>
+
+<details>
+<summary>Preview the image editor</summary>
+
+Paste a screenshot with ⌘V, adjust the crop and copy the result with ⌘C, or select several images in Finder and press ⌃⌥I to process them together.
+
+![Image editor with WebP export at 50 percent](docs/images/editor.png)
+
+</details>
 
 Shortcuts are customizable. English, Russian and Ukrainian are included. The app follows the system language by default and falls back to English.
 

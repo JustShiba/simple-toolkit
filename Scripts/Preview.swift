@@ -90,6 +90,27 @@ struct Preview {
         access.refresh()
         precondition(!toolkit.needsAccess && !toolkit.showAccessGroup)
         try snapshot("services-granted")
+        // Repository screenshots use the real controls and isolated defaults.
+        // Only render preferences here. Do not start the services.
+        let showcase = [toolkit.clipboard as any ToolkitService, toolkit.stats, toolkit.images]
+        let saved = showcase.map(\.isEnabled)
+        for service in showcase { service.isEnabled = true }
+        window.setContentSize(NSSize(width: 922, height: 610))
+        for language in [AppLanguage.en, .ru, .uk] {
+            Localization.use(language)
+            controller.render()
+            settle()
+            let split = window.contentViewController as! NSSplitViewController
+            let scroll = split.splitViewItems[1].viewController.view.subviews.first as! NSScrollView
+            let list = scroll.documentView!.subviews[0].subviews[0]
+            list.wantsLayer = true
+            list.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            try snapshot("services-list-" + language.rawValue, list)
+        }
+        for (service, value) in zip(showcase, saved) { service.isEnabled = value }
+        window.setContentSize(NSSize(width: 790, height: 516))
+        Localization.use(.ru)
+        controller.render()
         let nav = children(window.contentView!).compactMap { $0 as? NSTableView }.first!
         precondition(nav.numberOfRows == 4)
         nav.selectRowIndexes([3], byExtendingSelection: false)
