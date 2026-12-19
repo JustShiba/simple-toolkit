@@ -113,7 +113,7 @@
 
 ## Разработка
 
-Для сборки нужны macOS и Command Line Tools с компилятором Swift 6 и SDK macOS 26. Для тестов нужен Swift Testing. Откройте `Package.swift` в Xcode или выполните команды в терминале.
+Для сборки нужны macOS и Command Line Tools с компилятором Swift 6.3 и SDK macOS 26.5. Для тестов нужен Swift Testing. Откройте `Package.swift` в Xcode или выполните команды в терминале.
 
 ```sh
 make test

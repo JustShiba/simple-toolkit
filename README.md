@@ -43,7 +43,7 @@ Files and clipboard history stay on your Mac. There is no account, cloud sync or
 
 ## Build from source
 
-On a Mac with Swift 6 and the macOS 26 SDK (Xcode 26 or matching Command Line Tools), run the following from the repository root.
+On a Mac with Swift 6.3 and the macOS 26.5 SDK (Xcode 26.5 or matching Command Line Tools), run the following from the repository root.
 
 ```sh
 make test
