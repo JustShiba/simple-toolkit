@@ -1,0 +1,155 @@
+import AppKit
+import Testing
+@testable import SimpleToolkit
+
+private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int64 = 0, momentum: Int64 = 0) -> CGEvent {
+    let event = CGEvent(scrollWheelEvent2Source: nil, units: pixels ? .pixel : .line,
+                        wheelCount: 2, wheel1: y, wheel2: x, wheel3: 0)!
+    event.flags = []
+    event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+    event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+    return event
+}
+
+@Test @MainActor func mouseAndTrackpadProfilesAreIndependent() {
+    let name = "mouse.tests." + UUID().uuidString
+    let d = UserDefaults(suiteName: name)!
+    defer { d.removePersistentDomain(forName: name) }
+    let mouse = MouseService(defaults: d)
+    #expect(!mouse.isEnabled && !mouse.engine.running && !mouse.engine.animating)
+    mouse.edit(.mouse) { $0.step = 40; $0.speed = 125; $0.smoothing = 100; $0.reverseVertical = true }
+    mouse.edit(.trackpad) { $0.speed = 80; $0.momentum = 45; $0.reverseHorizontal = true }
+    #expect(!mouse.engine.running)
+    let reopened = MouseService(defaults: d)
+    #expect(reopened.profile(for: .mouse).step == 40)
+    #expect(reopened.profile(for: .mouse).smoothing == 100)
+    #expect(reopened.profile(for: .trackpad).step == 0)
+    #expect(reopened.profile(for: .trackpad).reverseHorizontal)
+    reopened.edit(.mouse) { $0 = ScrollProfile() }
+    #expect(reopened.profile(for: .mouse) == ScrollProfile())
+    #expect(reopened.profile(for: .trackpad).speed == 80)
+    #expect(reopened.profile(for: .trackpad).momentum == 45)
+}
+
+@Test @MainActor func smoothingOnlySchedulesFramesDuringWheelMovement() {
+    let engine = ScrollEngine(mouse: .init(smoothing: 120))
+    #expect(!engine.animating)
+    #expect(engine.process(scroll(pixels: true, phase: 2)))
+    #expect(!engine.animating)
+    #expect(!engine.process(scroll()))
+    #expect(engine.animating)
+    engine.stop()
+    #expect(!engine.running && !engine.animating)
+}
+
+@Test @MainActor func noScrollHookAtDefaultsOrWithoutAccess() {
+    let name = "mouse.tests." + UUID().uuidString
+    let d = UserDefaults(suiteName: name)!
+    defer { d.removePersistentDomain(forName: name) }
+    let access = Access(defaults: d, clipboardCheck: { false }, check: { false })
+    let toolkit = Toolkit(defaults: d, access: access)
+    toolkit.mouse.isEnabled = true
+    #expect(!toolkit.isActive(toolkit.mouse))
+    #expect(!toolkit.mouse.engine.running)
+    toolkit.mouse.setRunning(true)
+    #expect(!toolkit.mouse.engine.running)
+    toolkit.mouse.setRunning(false)
+}
+
+@Test @MainActor func wheelStepAndReverseExemptZoomAndGestures() {
+    let engine = ScrollEngine(mouse: .init(reverseVertical: true, speed: 150, step: 40))
+    let wheel = scroll(x: -1)
+    #expect(engine.process(wheel))
+    #expect(wheel.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -60)
+    #expect(wheel.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -60)
+    #expect(wheel.getIntegerValueField(.scrollWheelEventIsContinuous) == 1)
+    let gesture = scroll(pixels: true, y: 27, phase: 2)
+    #expect(engine.process(gesture))
+    #expect(gesture.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 27)
+    for flags: CGEventFlags in [.maskControl, .maskCommand] {
+        let zoom = scroll()
+        zoom.flags = flags
+        #expect(engine.process(zoom))
+        #expect(zoom.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 3)
+    }
+}
+
+@Test @MainActor func momentumPreservesGestureBoundariesAndFractionalMotion() {
+    let engine = ScrollEngine(trackpad: .init(reverseHorizontal: true, speed: 25, momentum: 0))
+    var total: Int64 = 0
+    for _ in 1...40 {
+        let gesture = scroll(pixels: true, y: 1, x: 8, phase: 2)
+        #expect(engine.process(gesture))
+        #expect(gesture.getIntegerValueField(.scrollWheelEventScrollPhase) == 2)
+        #expect(gesture.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == -2)
+        total += gesture.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+    }
+    #expect(total == 10)
+    let momentum = scroll(pixels: true, y: 44, momentum: 2)
+    #expect(engine.process(momentum))
+    #expect(momentum.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 0)
+    #expect(momentum.getIntegerValueField(.scrollWheelEventMomentumPhase) == 2)
+}
+
+@Test @MainActor func nativeWheelReverseUpdatesAllUnits() {
+    let engine = ScrollEngine(mouse: .init(reverseVertical: true))
+    let wheel = scroll(y: 2, x: -1)
+    let points = wheel.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+    let fixed = wheel.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
+    #expect(engine.process(wheel))
+    #expect(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis1) == -2)
+    #expect(wheel.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -points)
+    #expect(wheel.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1) == -fixed)
+    #expect(wheel.getIntegerValueField(.scrollWheelEventDeltaAxis2) == -1)
+}
+
+@Test func wheelMotionConservesDistanceAtDifferentFrameRates() {
+    for rate in [30, 60, 120, 144] {
+        var motion = WheelMotion()
+        motion.push(.init(-40, 100), milliseconds: 180, at: 0)
+        var total = SIMD2<Int32>.zero
+        for index in 1...rate {
+            total &+= motion.next(at: Double(index) / Double(rate))
+        }
+        #expect(total == SIMD2<Int32>(-40, 100))
+        #expect(!motion.active)
+        motion.push(.init(0, 60), milliseconds: 120, at: 1)
+        motion.push(.init(0, -20), milliseconds: 120, at: 1.01)
+        #expect(motion.next(at: 1.5).y == -20)
+    }
+}
+
+@Test @MainActor func pointerOverrideRestoresOnlyItsOwnChange() {
+    var values: [InputSurface: Int] = [.mouse: 45_056, .trackpad: 65_536]
+    let pointer = PointerSpeed(read: { values[$0] }, write: { values[$0] = $1; return true })
+    #expect(pointer.apply(50, to: .mouse))
+    #expect(values[.mouse] == 98_304)
+    #expect(pointer.apply(70, to: .mouse))
+    #expect(pointer.apply(90, to: .trackpad))
+    values[.trackpad] = 77_777
+    pointer.restore()
+    #expect(values[.mouse] == 45_056)
+    #expect(values[.trackpad] == 77_777)
+}
+
+@Test @MainActor func disabledEnginePassesBothAxesAndInertiaThrough() {
+    let inverted = ScrollProfile(reverseVertical: true, reverseHorizontal: true, speed: 175)
+    let engine = ScrollEngine(mouse: inverted, trackpad: inverted)
+    let before = scroll(pixels: true, y: 40, x: -20, phase: 2)
+    #expect(engine.process(before))
+    #expect(before.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -70)
+    #expect(before.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) == 35)
+    engine.stop()
+    engine.stop()
+    for e in [scroll(x: -3), scroll(pixels: true, y: 25, x: -13, phase: 2),
+              scroll(pixels: true, y: -16, x: 27, momentum: 2)] {
+        let fields: [CGEventField] = [.scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2,
+            .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2,
+            .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2,
+            .scrollWheelEventMomentumPhase, .scrollWheelEventScrollPhase]
+        let values = fields.map { e.getDoubleValueField($0) }
+        #expect(engine.process(e))
+        #expect(values == fields.map { e.getDoubleValueField($0) })
+    }
+    #expect(!engine.animating && !engine.running)
+}

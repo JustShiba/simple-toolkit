@@ -1,0 +1,15 @@
+name: Suggest a feature
+description: Describe a Mac task you would like to simplify.
+title: "[Idea] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What task takes too many steps?
+      description: Share a short example without personal information.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: How would you like it to work?

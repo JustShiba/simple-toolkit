@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Simple Toolkit</string>
+    <key>CFBundleDisplayName</key>
+    <string>Simple Toolkit</string>
+    <key>CFBundleExecutable</key>
+    <string>SimpleToolkit</string>
+    <key>CFBundleIdentifier</key>
+    <string>local.simpletoolkit.mac</string>
+    <key>CFBundleIconFile</key>
+    <string>Fox</string>
+    <key>CFBundleVersion</key>
+    <string>16</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.7.1</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>en</string><string>ru</string><string>uk</string></array>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Open the images selected in Finder when you press the editor shortcut.</string>
+    <key>NSServices</key>
+    <array>
+        <dict>
+            <key>NSMenuItem</key>
+            <dict>
+                <key>default</key><string>Edit Images in Simple Toolkit</string>
+                <key>en</key><string>Edit Images in Simple Toolkit</string>
+                <key>ru</key><string>Обработать изображения в Simple Toolkit</string>
+                <key>uk</key><string>Обробити зображення в Simple Toolkit</string>
+            </dict>
+            <key>NSMessage</key><string>editImages</string>
+            <key>NSPortName</key><string>Simple Toolkit</string>
+            <key>NSSendTypes</key>
+            <array><string>public.file-url</string><string>NSFilenamesPboardType</string></array>
+            <key>NSRequiredContext</key>
+            <dict><key>NSApplicationIdentifier</key><string>com.apple.finder</string></dict>
+        </dict>
+    </array>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.utilities</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Simple Toolkit</string>
+</dict>
+</plist>
