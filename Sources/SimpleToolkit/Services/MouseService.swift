@@ -11,14 +11,17 @@ final class MouseService: ToolkitService {
     let pointer: PointerSpeed
     let engine = ScrollEngine()
     private let defaults: UserDefaults
+    private let canUseAccessibility: () -> Bool
     private var profiles = [InputSurface: ScrollProfile]()
     private var running = false
     private(set) var warning: String?
     var selected: InputSurface = .mouse
 
-    init(defaults: UserDefaults, pointer: PointerSpeed = PointerSpeed()) {
+    init(defaults: UserDefaults, pointer: PointerSpeed = PointerSpeed(),
+         canUseAccessibility: @escaping () -> Bool = { AXIsProcessTrusted() }) {
         self.defaults = defaults
         self.pointer = pointer
+        self.canUseAccessibility = canUseAccessibility
         for device in InputSurface.allCases {
             if let data = defaults.data(forKey: "mouse." + device.rawValue),
                let profile = try? JSONDecoder().decode(ScrollProfile.self, from: data) {
@@ -51,7 +54,7 @@ final class MouseService: ToolkitService {
     }
 
     func setRunning(_ enabled: Bool) {
-        if !enabled {
+        guard enabled, canUseAccessibility() else {
             running = false
             engine.stop()
             pointer.restore()

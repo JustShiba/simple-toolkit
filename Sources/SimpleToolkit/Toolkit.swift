@@ -65,7 +65,7 @@ final class Toolkit {
         let access = access ?? Access(defaults: defaults)
         self.access = access
         clipboard = ClipboardService(defaults: defaults, access: access, editor: editor, storageURL: storageURL)
-        mouse = MouseService(defaults: defaults)
+        mouse = MouseService(defaults: defaults, canUseAccessibility: { access.trusted })
         ruler = RulerService(defaults)
         windows = WindowService(defaults)
         awake = AwakeService(defaults)
