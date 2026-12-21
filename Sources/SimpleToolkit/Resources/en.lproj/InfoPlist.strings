@@ -1,1 +1,2 @@
 "NSAppleEventsUsageDescription" = "Open the images selected in Finder when you press the editor shortcut.";
+"NSScreenCaptureUsageDescription" = "Show window previews and measure the screen with the ruler and magnifier.";

@@ -36,6 +36,7 @@ final class Toolkit {
     let updates: UpdateChecker
     private let editor = SelectionEditor()
     private var waiting: Set<String> = []
+    private var screenAfterAccessibility: String?
     var onChange: (() -> Void)?
     var onLanguageChange: (() -> Void)?
 
@@ -130,17 +131,27 @@ final class Toolkit {
         if enabled && !authorized(service) {
             waiting.insert(service.id)
             changed()
-            if service.needsAccessibility && !access.trusted { access.request() }
+            if service.needsAccessibility && !access.trusted {
+                if service.needsScreen && !access.screen { screenAfterAccessibility = service.id }
+                access.request()
+            }
             else if service.needsScreen && !access.screen { access.requestScreen() }
             else { access.requestClipboard() }
             return
         }
         waiting.remove(service.id)
+        if screenAfterAccessibility == service.id { screenAfterAccessibility = nil }
         service.isEnabled = enabled
         changed()
     }
 
     func changed() {
+        // Windows & Dock needs both grants. Continue the user's enable action
+        // once, even if they approved the first prompt in System Settings.
+        if access.trusted, let pending = screenAfterAccessibility {
+            screenAfterAccessibility = nil
+            if waiting.contains(pending), !access.screen { access.requestScreen() }
+        }
         for service in services where waiting.contains(service.id) && authorized(service) {
             waiting.remove(service.id)
             service.isEnabled = true

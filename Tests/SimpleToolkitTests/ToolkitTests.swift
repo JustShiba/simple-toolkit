@@ -287,6 +287,26 @@ private func temporaryDefaults(_ body: (UserDefaults) -> Void) {
     }
 }
 
+@Test @MainActor func screenRequestRetriesAfterAnOldBuildOrRemovedPermission() {
+    temporaryDefaults { defaults in
+        defaults.set(true, forKey: "access.screen.requested")
+        var requests = 0, settings = 0
+        var granted = false
+        let access = Access(defaults: defaults, clipboardCheck: { true }, screenCheck: { granted },
+                            screenRequest: { requests += 1; return granted },
+                            openScreenSettings: { settings += 1 }, check: { false })
+        #expect(requests == 0)
+        access.requestScreen()
+        access.settingsClosed()
+        access.requestScreen()
+        #expect(requests == 2 && settings == 2 && !access.screen)
+        granted = true
+        access.settingsClosed()
+        access.requestScreen()
+        #expect(access.screen && requests == 2 && settings == 2)
+    }
+}
+
 @Test func usesEditorCapabilitiesOnly() {
     let empty = NSRange(location: 3, length: 0)
     let selected = NSRange(location: 3, length: 6)

@@ -16,20 +16,21 @@ private extension AXUIElement {
 
 @MainActor
 private struct WindowEntry {
-    let source: SCWindow
+    let source: SCWindow?
     let app: NSRunningApplication
     let name: String
-    let title: String
+    let document: WindowInventory.Document
+    var title: String { document.title.isEmpty ? name : document.title }
 
     func control() -> AXUIElement? {
         let target = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(target,0.12)
         guard let list = target.attr(kAXWindowsAttribute) as? [AXUIElement] else { return nil }
-        let named = list.filter { ($0.attr(kAXTitleAttribute) as? String ?? "") == (source.title ?? "") }
+        let named = list.filter { ($0.attr(kAXTitleAttribute) as? String ?? "") == document.title }
         if named.count == 1 { return named.first }
         let same = (named.isEmpty ? list : named).filter {
             guard let p = $0.point() else { return false }
-            return abs(p.x-source.frame.minX) < 3 && abs(p.y-source.frame.minY) < 3
+            return abs(p.x-document.frame.minX) < 3 && abs(p.y-document.frame.minY) < 3
         }
         return same.count == 1 ? same.first : nil
     }
@@ -243,9 +244,19 @@ final class WindowService: Utility, NSSearchFieldDelegate, NSWindowDelegate {
         AXUIElementSetMessagingTimeout(ax,0.08)
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(ax,Float(p.x),Float(top-p.y),&hit) == .success,
-              let hit, hit.attr(kAXSubroleAttribute) as? String == "AXApplicationDockItem",
-              let url = hit.attr(kAXURLAttribute) as? URL else { return nil }
-        return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL }
+              let hit, hit.attr(kAXSubroleAttribute) as? String == "AXApplicationDockItem" else { return nil }
+        let apps = NSWorkspace.shared.runningApplications
+        if let url = hit.attr(kAXURLAttribute) as? URL {
+            let path = url.standardizedFileURL.path
+            if let exact = apps.first(where: { $0.bundleURL?.standardizedFileURL.path == path }) { return exact }
+            if let bundle = Bundle(url: url)?.bundleIdentifier {
+                let matches = apps.filter { $0.bundleIdentifier == bundle }
+                if matches.count == 1 { return matches.first }
+            }
+        }
+        guard let title = hit.attr(kAXTitleAttribute) as? String, !title.isEmpty else { return nil }
+        let named = apps.filter { $0.localizedName == title }
+        return named.count == 1 ? named.first : nil
     }
 
     private func cycle() {
@@ -269,22 +280,45 @@ final class WindowService: Utility, NSSearchFieldDelegate, NSWindowDelegate {
                 var ranks: [UInt32:Int] = [:]
                 for (i,n) in order.enumerated() { ranks[n] = i }
                 let apps = Dictionary(NSWorkspace.shared.runningApplications.map { ($0.processIdentifier,$0) },uniquingKeysWith: { first,_ in first })
-                let candidates = content.windows.compactMap { w -> WindowEntry? in
-                    guard w.windowLayer == 0, w.frame.width > 60, w.frame.height > 40,
+                var grouped = [pid_t: [WindowInventory.Candidate]]()
+                var sources = [CGWindowID: SCWindow]()
+                for w in content.windows {
+                    guard w.frame.width > 60, w.frame.height > 40,
                           let owner = w.owningApplication, pid == nil || owner.processID == pid,
-                          let app = apps[owner.processID], app.activationPolicy == .regular else { return nil }
-                    let name = app.localizedName ?? owner.applicationName
-                    return WindowEntry(source:w,app:app,name:name,title:w.title?.isEmpty == false ? w.title! : name)
-                }.sorted { (ranks[$0.source.windowID] ?? Int.max) < (ranks[$1.source.windowID] ?? Int.max) }
-                let grouped = Dictionary(grouping: candidates, by: { $0.app.processIdentifier })
-                let ids = await WindowInventory.resolve(grouped.mapValues { entries in
-                    entries.map { entry in
-                        let w = entry.source
-                        return WindowInventory.Candidate(id: w.windowID, frame: w.frame, title: w.title ?? "", visible: w.isOnScreen)
+                          let app = apps[owner.processID], app.activationPolicy == .regular || pid != nil else { continue }
+                    grouped[owner.processID, default: []].append(.init(id: w.windowID, frame: w.frame,
+                        title: w.title ?? "", visible: w.isOnScreen, requiresMatch: w.windowLayer != 0))
+                    sources[w.windowID] = w
+                }
+                // ScreenCaptureKit may omit a window entirely. Keep the
+                // corresponding AX action available even without a preview.
+                for app in apps.values where (pid == nil ? app.activationPolicy == .regular : pid == app.processIdentifier) {
+                    if grouped[app.processIdentifier] == nil && (hidden || !app.isHidden) {
+                        grouped[app.processIdentifier] = []
                     }
-                })
+                }
+                let inventory = await WindowInventory.resolve(grouped, includeHidden: hidden)
                 guard !Task.isCancelled, self.active else { return }
-                self.entries = candidates.filter { ids.contains($0.source.windowID) }
+                var found = [WindowEntry]()
+                for (id, selection) in inventory {
+                    guard let app = apps[id], !app.isTerminated, hidden || !app.isHidden else { continue }
+                    let name = app.localizedName ?? app.bundleURL?.deletingPathExtension().lastPathComponent ?? ""
+                    for windowID in selection.ids {
+                        guard let w = sources[windowID] else { continue }
+                        found.append(WindowEntry(source: w, app: app, name: name,
+                            document: .init(frame: w.frame, title: w.title ?? "")))
+                    }
+                    for document in selection.additional {
+                        found.append(WindowEntry(source: nil, app: app, name: name, document: document))
+                    }
+                }
+                self.entries = found.sorted {
+                    let a = $0.source.flatMap { ranks[$0.windowID] } ?? Int.max
+                    let b = $1.source.flatMap { ranks[$0.windowID] } ?? Int.max
+                    if a != b { return a < b }
+                    if $0.name != $1.name { return $0.name < $1.name }
+                    return $0.title < $1.title
+                }
                 guard !self.entries.isEmpty else { self.close(); return }
                 self.results = self.entries
                 self.selected = (self.switching ? 1 + self.pendingTabs : 0) % self.results.count
@@ -402,11 +436,13 @@ final class WindowService: Utility, NSSearchFieldDelegate, NSWindowDelegate {
             cards.append(card)
         }
         thumbnails?.cancel()
+        guard page.contains(where: { $0.source != nil }) else { return }
         thumbnails = Task { [weak self] in
             repeat {
                 for (i,entry) in page.enumerated() {
                     guard !Task.isCancelled else { return }
-                    guard let image = try? await ScreenGrab.thumbnail(entry.source,width:Int(width*2)), !Task.isCancelled,
+                    guard let source = entry.source,
+                          let image = try? await ScreenGrab.thumbnail(source,width:Int(width*2)), !Task.isCancelled,
                           let self, self.cards.indices.contains(i) else { continue }
                     self.cards[i].preview.image = NSImage(cgImage:image,size:.zero)
                 }

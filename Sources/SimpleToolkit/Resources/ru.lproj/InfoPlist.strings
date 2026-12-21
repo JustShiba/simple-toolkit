@@ -1,1 +1,2 @@
 "NSAppleEventsUsageDescription" = "Открывать выбранные в Finder изображения по сочетанию клавиш редактора.";
+"NSScreenCaptureUsageDescription" = "Показывать миниатюры окон и измерять объекты на экране с помощью линейки и лупы.";

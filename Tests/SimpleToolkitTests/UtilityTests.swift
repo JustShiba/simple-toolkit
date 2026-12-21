@@ -228,11 +228,31 @@ private func sampleImage() throws -> CGImage {
         W(id: 3, frame: CGRect(x: 395, y: 15, width: 1246, height: 89), title: "Page", visible: false)
     ]
     let window = WindowInventory.Document(frame: frame, title: "Page")
-    #expect(WindowInventory.select(tools + [tab], documents: [window]) == [1])
-    #expect(WindowInventory.select(tools + [tab], documents: nil) == [1])
+    #expect(WindowInventory.select(tools + [tab], documents: [window]).ids == [1])
+    #expect(WindowInventory.select(tools + [tab], documents: nil).ids == [1])
     let another = W(id: 4, frame: frame, title: "Page", visible: false)
-    #expect(WindowInventory.select([another,tab], documents: [window,window]) == [1,4])
-    #expect(WindowInventory.select([another,tab], documents: [window]) == [1])
+    #expect(WindowInventory.select([another,tab], documents: [window,window]).ids == [1,4])
+    #expect(WindowInventory.select([another,tab], documents: [window]).ids == [1])
+}
+
+@Test func dockKeepsUntitledAndUncapturableWindowsWithoutDuplicatingCards() {
+    let frame = CGRect(x: 80, y: 40, width: 800, height: 600)
+    let visible = WindowInventory.Candidate(id: 1, frame: frame, title: "", visible: true)
+    let chat = WindowInventory.Document(frame: frame.insetBy(dx: 0, dy: 16), title: "Telegram")
+    let other = WindowInventory.Document(frame: frame.offsetBy(dx: 300, dy: 150), title: "Other")
+    #expect(WindowInventory.select([visible], documents: []).ids == [1])
+    let combined = WindowInventory.select([visible], documents: [chat, other])
+    #expect(combined.ids == [1])
+    #expect(combined.additional.map(\.title) == ["Other"])
+    let missing = WindowInventory.select([], documents: [chat])
+    #expect(missing.ids.isEmpty && missing.additional.map(\.title) == ["Telegram"])
+    let minimized = WindowInventory.Document(frame: frame, title: "Minimized", minimized: true)
+    let onlyVisible = WindowInventory.select([], documents: [chat, minimized], includeHidden: false)
+    #expect(onlyVisible.additional.map(\.title) == ["Telegram"])
+    let overlay = WindowInventory.Candidate(id: 2, frame: chat.frame, title: "Popup",
+                                             visible: true, requiresMatch: true)
+    #expect(WindowInventory.select([overlay], documents: []).ids.isEmpty)
+    #expect(WindowInventory.select([overlay], documents: [chat]).ids == [2])
 }
 
 @Test func cropAndScaleCompose() throws {

@@ -9,15 +9,26 @@ final class Access {
     private(set) var canReadClipboard: Bool
     private(set) var screen = false
     private let screenCheck: () -> Bool
+    private let screenRequest: () -> Bool
+    private let openScreenSettings: () -> Void
     private let clipboardCheck: () -> Bool
     private let defaults: UserDefaults
     private let check: () -> Bool
     private var grantCheck: Timer?
     var onChange: (() -> Void)?
 
-    init(defaults: UserDefaults = .standard, clipboardCheck: (() -> Bool)? = nil, screenCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() }, check: @escaping () -> Bool = { AXIsProcessTrusted() }) {
+    init(defaults: UserDefaults = .standard, clipboardCheck: (() -> Bool)? = nil,
+         screenCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
+         screenRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
+         openScreenSettings: @escaping () -> Void = {
+             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                 NSWorkspace.shared.open(url)
+             }
+         }, check: @escaping () -> Bool = { AXIsProcessTrusted() }) {
         self.defaults = defaults
         self.screenCheck = screenCheck
+        self.screenRequest = screenRequest
+        self.openScreenSettings = openScreenSettings
         self.screen = screenCheck()
         let readAccess = clipboardCheck ?? Self.clipboardAvailable
         self.clipboardCheck = readAccess
@@ -39,14 +50,14 @@ final class Access {
     }
 
     func requestScreen() {
-        if defaults.bool(forKey: "access.screen.requested") {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-                NSWorkspace.shared.open(url)
-            }
-        } else {
-            defaults.set(true, forKey: "access.screen.requested")
-            _ = CGRequestScreenCaptureAccess()
-        }
+        refresh()
+        guard !screen else { return }
+        // A previous request may belong to a different build, or the user
+        // may have removed the entry. Only macOS knows the current state.
+        let granted = screenRequest()
+        refresh()
+        guard !screen else { return }
+        if !granted { openScreenSettings() }
         watchSettings()
     }
 
@@ -71,17 +82,16 @@ final class Access {
     func request() {
         refresh()
         guard !trusted else { return }
-        if requested {
+        let retry = requested
+        requested = true
+        defaults.set(true, forKey: "access.requested")
+        let key = "AXTrustedCheckOptionPrompt"
+        let granted = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+        if retry && !granted {
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
                 NSWorkspace.shared.open(url)
             }
-        } else {
-            requested = true
-            defaults.set(true, forKey: "access.requested")
-            let key = "AXTrustedCheckOptionPrompt"
-            _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
-            onChange?()
-        }
+        } else if !retry { onChange?() }
         watchSettings()
     }
 

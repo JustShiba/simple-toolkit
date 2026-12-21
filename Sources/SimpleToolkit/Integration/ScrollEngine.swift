@@ -5,9 +5,18 @@ import AppKit
 @MainActor
 final class ScrollEngine {
     private static let stamp: Int64 = 0x53544B534352
+    private lazy var frameSource: CGEventSource? = {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.userData = ScrollEngine.stamp
+        return source
+    }()
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
     private var stopFrames: (() -> Void)?
+    private var firstFrameTimeout: Timer?
+    private var template: CGEvent?
+    private let sendFrame: (CGEvent, pid_t) -> Void
+    private var canSendFrames: Bool
     private var motion = WheelMotion()
     private var origin = CGPoint.zero
     private var targetPID: pid_t = 0
@@ -21,7 +30,10 @@ final class ScrollEngine {
     var running: Bool { port != nil }
     var animating: Bool { stopFrames != nil }
 
-    init(mouse: ScrollProfile = ScrollProfile(), trackpad: ScrollProfile = ScrollProfile()) {
+    init(mouse: ScrollProfile = ScrollProfile(), trackpad: ScrollProfile = ScrollProfile(),
+         sendFrame: ((CGEvent, pid_t) -> Void)? = nil) {
+        self.sendFrame = sendFrame ?? { $0.postToPid($1) }
+        canSendFrames = sendFrame != nil
         self.mouse = mouse.validated(for: .mouse)
         self.trackpad = trackpad.validated(for: .trackpad)
     }
@@ -32,9 +44,15 @@ final class ScrollEngine {
         self.trackpad = trackpad
         lastDevice = nil
         guard mouse.changesScroll || trackpad.changesScroll else { stop(); return true }
-        if running { return true }
+        canSendFrames = mouse.smoothing != 0 && CGPreflightPostEventAccess()
+        if let port {
+            if !CGEvent.tapIsEnabled(tap: port) { CGEvent.tapEnable(tap: port, enable: true) }
+            return CGEvent.tapIsEnabled(tap: port)
+        }
+        // Wait for WindowServer to resolve the application and window under
+        // the cursor. A session tap is too early to rely on that information.
         guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+            tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
             eventsOfInterest: 1 << CGEventType.scrollWheel.rawValue,
             callback: { _, type, event, context in
                 guard let context else { return Unmanaged.passUnretained(event) }
@@ -67,6 +85,7 @@ final class ScrollEngine {
         if let source { CFRunLoopSourceInvalidate(source) }
         if let oldPort { CFMachPortInvalidate(oldPort) }
         source = nil
+        canSendFrames = false
         mouse = ScrollProfile()
         trackpad = ScrollProfile()
         lastDevice = nil
@@ -75,8 +94,11 @@ final class ScrollEngine {
     }
 
     func cancelMotion() {
+        firstFrameTimeout?.invalidate()
+        firstFrameTimeout = nil
         stopFrames?()
         stopFrames = nil
+        template = nil
         motion = WheelMotion()
         targetPID = 0
     }
@@ -112,6 +134,10 @@ final class ScrollEngine {
 
     func process(_ event: CGEvent) -> Bool {
         guard event.getIntegerValueField(.eventSourceUserData) != Self.stamp else { return true }
+        // A driver or another event tap can replace the source tag. Never
+        // animate a continuous scroll event emitted by this process again.
+        if running, event.getIntegerValueField(.eventSourceUnixProcessID) == getpid(),
+           event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 { return true }
         let device = Self.device(for: event)
         if lastDevice != device {
             horizontal = ScrollAxis()
@@ -149,29 +175,51 @@ final class ScrollEngine {
         let delta = SIMD2(horizontal.pixels(dx, scale: p.reverseHorizontal ? -speed : speed),
                           vertical.pixels(dy, scale: p.reverseVertical ? -speed : speed))
         guard delta != .zero else { return false }
-        if p.smoothing == 0 {
-            event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((Double(delta.y) / 10).rounded()))
-            event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64((Double(delta.x) / 10).rounded()))
-            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(delta.y) / 10)
-            event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(delta.x) / 10)
-            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(delta.y))
-            event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(delta.x))
+        let pid = pid_t(clamping: event.getIntegerValueField(.eventTargetUnixProcessID))
+        // Never swallow a physical notch if the animation cannot be delivered.
+        guard p.smoothing > 0, canSendFrames, pid > 0, let frameSource, let original = event.copy() else {
+            if animating { cancelMotion() }
+            Self.writePixels(delta, to: event)
             return true
         }
-        let pid = pid_t(clamping: event.getIntegerValueField(.eventTargetUnixProcessID))
         if animating && (targetPID != pid || clickCount != Self.clicks || flags != event.flags || moved(from: event.location)) {
             cancelMotion()
         }
         targetPID = pid
         flags = event.flags
         origin = event.location
-        motion.push(delta, milliseconds: p.smoothing, at: ProcessInfo.processInfo.systemUptime)
+        // Deliver the start through the original system event. Only animate
+        // the balance, using the original window and device annotations.
+        func first(_ amount: Int32) -> Int32 {
+            amount.signum() * min(6, max(1, abs(amount) / 24))
+        }
+        let start = SIMD2(first(delta.x), first(delta.y))
+        Self.writePixels(start, to: event)
+        let tail = delta &- start
+        guard tail != .zero else { cancelMotion(); return true }
+        // Setting eventSourceUserData on a copy can silently keep the
+        // input's existing tag. Attach a dedicated tagged source instead.
+        original.setSource(frameSource)
+        original.flags = flags
+        template = original
+        motion.push(tail, milliseconds: p.smoothing, at: ProcessInfo.processInfo.systemUptime)
         if !animating {
             clickCount = Self.clicks
             startFrames()
         }
-        return false
+        return true
+    }
+
+    private static func writePixels(_ delta: SIMD2<Int32>, to event: CGEvent) {
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        // Readers use either line, fixed point or pixel deltas. Update the
+        // pixel fields last because setting the other fields recomputes them.
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64((Double(delta.y) / 10).rounded(.awayFromZero)))
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64((Double(delta.x) / 10).rounded(.awayFromZero)))
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(delta.y) / 10)
+        event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: Double(delta.x) / 10)
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(delta.y))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(delta.x))
     }
 
     private func startFrames() {
@@ -179,19 +227,35 @@ final class ScrollEngine {
         let screens = NSScreen.screens
         let point = NSPoint(x: origin.x, y: (screens.first?.frame.maxY ?? 0) - origin.y)
         let screen = screens.first { $0.frame.contains(point) } ?? screens.first
+        let rate = min(240, max(60, screen?.maximumFramesPerSecond ?? 60))
+        let interval = 1 / Double(rate)
         if #available(macOS 14, *), let screen {
             let link = screen.displayLink(target: self, selector: #selector(displayFrame(_:)))
             stopFrames = { link.invalidate() }
             link.add(to: .main, forMode: .common)
-        } else {
-            let rate = min(120, max(60, screen?.maximumFramesPerSecond ?? 60))
-            let interval = 1 / Double(rate)
-            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.advance(interval: interval) }
+            // A sleeping or recently disconnected display may never tick.
+            let timeout = Timer(timeInterval: max(0.05, 3 * interval), repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.firstFrameTimeout != nil else { return }
+                    self.firstFrameTimeout = nil
+                    self.stopFrames?()
+                    self.startTimer(interval: interval)
+                    self.advance(interval: interval)
+                }
             }
-            stopFrames = { timer.invalidate() }
-            RunLoop.main.add(timer, forMode: .common)
+            firstFrameTimeout = timeout
+            RunLoop.main.add(timeout, forMode: .common)
+        } else {
+            startTimer(interval: interval)
         }
+    }
+
+    private func startTimer(interval: Double) {
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.advance(interval: interval) }
+        }
+        stopFrames = { timer.invalidate() }
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     private static var clicks: UInt32 {
@@ -206,29 +270,22 @@ final class ScrollEngine {
 
     @available(macOS 14, *)
     @objc private func displayFrame(_ link: CADisplayLink) {
+        firstFrameTimeout?.invalidate()
+        firstFrameTimeout = nil
         let interval = link.targetTimestamp - link.timestamp
         advance(interval: interval > 0 ? interval : 1.0 / 60)
     }
 
-    private func advance(interval: Double) {
-        guard running, motion.active else {
+    func advance(interval: Double, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        guard motion.active, let template, Self.clicks == clickCount else {
             cancelMotion()
             return
         }
-        let delta = motion.next(at: ProcessInfo.processInfo.systemUptime, frameInterval: interval)
-        if delta != .zero, let frame = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
-                                              wheelCount: 2, wheel1: delta.y, wheel2: delta.x, wheel3: 0) {
-            guard Self.clicks == clickCount else { cancelMotion(); return }
-            frame.flags = flags
-            frame.setIntegerValueField(.eventSourceUserData, value: Self.stamp)
-            if targetPID > 0 {
-                // Keep the tail in the window where the wheel was turned.
-                frame.location = origin
-                frame.postToPid(targetPID)
-            } else {
-                guard !moved(from: frame.location) else { cancelMotion(); return }
-                frame.post(tap: .cgSessionEventTap)
-            }
+        let delta = motion.next(at: now, frameInterval: interval)
+        if delta != .zero, let frame = template.copy() {
+            frame.timestamp = DispatchTime.now().uptimeNanoseconds
+            Self.writePixels(delta, to: frame)
+            sendFrame(frame, targetPID)
         }
         if !motion.active { cancelMotion() }
     }

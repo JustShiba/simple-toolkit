@@ -41,21 +41,24 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
 }
 
 @Test @MainActor func smoothingOnlySchedulesFramesDuringWheelMovement() {
-    let engine = ScrollEngine(mouse: .init(smoothing: 120))
+    let engine = ScrollEngine(mouse: .init(smoothing: 120), sendFrame: { _, _ in })
     #expect(!engine.animating)
     #expect(engine.process(scroll(pixels: true, phase: 2)))
     #expect(!engine.animating)
-    #expect(!engine.process(scroll()))
+    let wheel = scroll()
+    wheel.setIntegerValueField(.eventTargetUnixProcessID, value: 42)
+    #expect(engine.process(wheel))
     #expect(engine.animating)
     engine.stop()
     #expect(!engine.running && !engine.animating)
 }
 
 @Test @MainActor func highResolutionWheelSmoothsButTrackpadSequencesKeepNativeMotion() {
-    let engine = ScrollEngine(mouse: .defaults(for: .mouse))
+    let engine = ScrollEngine(mouse: .defaults(for: .mouse), sendFrame: { _, _ in })
     defer { engine.stop() }
     let wheel = scroll(pixels: true, y: 1)
-    #expect(!engine.process(wheel))
+    wheel.setIntegerValueField(.eventTargetUnixProcessID, value: 42)
+    #expect(engine.process(wheel))
     #expect(engine.animating)
     let gesture = scroll(pixels: true, y: -7)
     gesture.setIntegerValueField(.scrollWheelEventScrollCount, value: 2)
@@ -64,8 +67,67 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
     #expect(!engine.animating)
     let wheelBurst = scroll(y: 8)
     wheelBurst.setIntegerValueField(.scrollWheelEventScrollCount, value: 2)
-    #expect(!engine.process(wheelBurst))
+    wheelBurst.setIntegerValueField(.eventTargetUnixProcessID, value: 42)
+    #expect(engine.process(wheelBurst))
     #expect(engine.animating)
+}
+
+@Test @MainActor func smoothingWithoutAPostingTargetReturnsTheEntireWheelStep() throws {
+    let profile = ScrollProfile(reverseVertical: true, step: 30, smoothing: 150)
+    let unknownTarget = ScrollEngine(mouse: profile, sendFrame: { _, _ in Issue.record("No target") })
+    let noPosting = ScrollEngine(mouse: profile)
+    for engine in [unknownTarget, noPosting] {
+        let wheel = scroll(y: 1)
+        if engine === noPosting { wheel.setIntegerValueField(.eventTargetUnixProcessID, value: 42) }
+        #expect(engine.process(wheel))
+        let result = try #require(NSEvent(cgEvent: wheel))
+        #expect(result.scrollingDeltaY == -30)
+        #expect(!engine.animating)
+    }
+}
+
+@Test @MainActor func reverseReachesAppKitOnTheFirstEventAndEveryAnimationFrame() throws {
+    _ = NSApplication.shared
+    for reverse in [true, false] {
+        for (speed, step, smoothing) in [(100, 30, 150), (300, 35, 115)] {
+            let profile = ScrollProfile(reverseVertical: reverse, speed: speed, step: step, smoothing: smoothing)
+            var frames = [CGEvent]()
+            let engine = ScrollEngine(mouse: profile) { event, pid in
+                #expect(pid == 42)
+                frames.append(event)
+            }
+            defer { engine.stop() }
+            let wheel = scroll(y: 1, x: -1)
+            wheel.location = CGPoint(x: 234, y: 567)
+            // Mouse drivers can attach their own user data. The animation
+            // must still recognize its frames when they reenter the tap.
+            wheel.setIntegerValueField(.eventSourceUserData, value: 1234567099)
+            wheel.setIntegerValueField(.eventTargetUnixProcessID, value: 42)
+            let start = ProcessInfo.processInfo.systemUptime
+            #expect(engine.process(wheel))
+            let direction: CGFloat = reverse ? -1 : 1
+            let first = try #require(NSEvent(cgEvent: wheel))
+            #expect(first.scrollingDeltaY * direction > 0)
+            #expect(first.scrollingDeltaX < 0)
+            for tick in 1...150 where engine.animating {
+                engine.advance(interval: 1 / 60, at: start + Double(tick) / 60)
+            }
+            #expect(!engine.animating && !frames.isEmpty)
+            var y = first.scrollingDeltaY, x = first.scrollingDeltaX
+            for frame in frames {
+                let result = try #require(NSEvent(cgEvent: frame))
+                #expect(result.scrollingDeltaY * direction > 0)
+                #expect(frame.getIntegerValueField(.eventTargetUnixProcessID) == 42)
+                #expect(frame.getIntegerValueField(.eventSourceUserData) != 1234567099)
+                #expect(frame.location == wheel.location)
+                #expect(engine.process(frame) && !engine.animating)
+                y += result.scrollingDeltaY
+                x += result.scrollingDeltaX
+            }
+            #expect(y == direction * CGFloat(step * speed / 100))
+            #expect(x == -CGFloat(step * speed / 100))
+        }
+    }
 }
 
 @Test @MainActor func noScrollHookAtDefaultsOrWithoutAccess() {
