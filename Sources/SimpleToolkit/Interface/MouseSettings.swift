@@ -117,7 +117,7 @@ extension MouseService {
             UI.row(L("Скорость указателя"), help: "mouse.pointer", detail: system == nil ? L("Недоступно для этого устройства") : nil,
                    controls: [tracking, cursor])
         ]), help: "mouse.reset", accessory: reset))
-        var rows = [number(L("Скорость прокрутки"), "speed", \.speed, 25...300, step: 5, unit: "%")]
+        var rows = [number(L("Скорость прокрутки"), "speed", \.speed, 25...600, step: 5, unit: "%")]
         if device == .mouse {
             rows.append(number(L("Шаг колеса"), "step", \.step, 0...150, step: 5, unit: L(" пт"), zero: L("Авто")))
             rows.append(number(L("Плавность"), "smoothing", \.smoothing, 0...300, step: 10, unit: L(" мс"), zero: L("Выкл.")))
@@ -127,9 +127,19 @@ extension MouseService {
         rows.append(toggle(L("Реверс по вертикали"), "reverseVertical", \.reverseVertical))
         rows.append(toggle(L("Реверс по горизонтали"), "reverseHorizontal", \.reverseHorizontal))
         let help = device == .mouse
-            ? L("Шаг задаёт расстояние за деление колеса при скорости 100%. В режиме «Авто» используется шаг macOS.")
+            ? L("Стандартный профиль использует скорость 270%, шаг 35 пт и плавность 100 мс. Это близко к настройкам Mos. Меньшая длительность даёт более быстрый отклик.")
             : L("Инерция задаёт прокрутку после отрыва пальцев. Сенсорные мыши с жестами могут использовать этот профиль.")
-        sections.append(UI.section(L("Прокрутка"), UI.group(rows), note: help))
+        let preset: ActionButton? = device == .mouse ? ActionButton(L("Быстрый профиль")) { [weak controller] in
+            self.edit(.mouse) {
+                $0.speed = 270
+                $0.step = 35
+                $0.smoothing = 100
+            }
+            controller?.render()
+        } : nil
+        preset?.controlSize = .small
+        preset?.toolTip = L("Применить профиль прокрутки, близкий к настройкам Mos")
+        sections.append(UI.section(L("Прокрутка"), UI.group(rows), accessory: preset, note: help))
         return UI.column(sections, spacing: 17)
     }
 }

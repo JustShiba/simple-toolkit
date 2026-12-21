@@ -32,7 +32,7 @@ final class MouseService: ToolkitService {
         set { defaults.set(newValue, forKey: "mouse.enabled") }
     }
 
-    func profile(for device: InputSurface) -> ScrollProfile { profiles[device] ?? ScrollProfile() }
+    func profile(for device: InputSurface) -> ScrollProfile { profiles[device] ?? .defaults(for: device) }
 
     func edit(_ device: InputSurface, change: (inout ScrollProfile) -> Void) {
         var next = profile(for: device)

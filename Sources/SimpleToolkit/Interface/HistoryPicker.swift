@@ -367,6 +367,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
         if filtering { pendingChoice = index; return }
         guard !confirming, rows.indices.contains(index), selectionTask == nil else { return }
         let id = rows[index].id
+        let row = rows[index]
         selectionTask = Task { [weak self, service, deliver] in
             let payload = try? await service.store.payload(id)
             guard let self, !self.closed, !Task.isCancelled else { return }
@@ -381,10 +382,19 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
                 service.editImage?(data, action == .enableAndEdit)
                 return
             }
+            let copiedText = row.kind == .text || row.kind == .link
             if action == .copy {
-                if !service.copy(data) { NSSound.beep() }
+                let source = copiedText ? row.source : nil
+                if !service.copy(data, from: source) { NSSound.beep() }
                 self.dismiss(returnFocus: true)
                 return
+            }
+            if copiedText {
+                guard service.copy(data, from: row.source) else {
+                    self.selectionTask = nil
+                    NSSound.beep()
+                    return
+                }
             }
             let target = self.destination
             let input = ModifierGesture.interactionCounter
@@ -398,7 +408,11 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
                     try? await Task.sleep(for: .milliseconds(15))
                 }
                 guard target == nil || (target?.isActive == true && input == ModifierGesture.interactionCounter) else { return }
-                guard deliver(data) else { NSSound.beep(); return }
+                if copiedText, let target {
+                    guard service.pasteCopiedHistory(to: target.processIdentifier) else { NSSound.beep(); return }
+                } else {
+                    guard deliver(data) else { NSSound.beep(); return }
+                }
             }
         }
     }

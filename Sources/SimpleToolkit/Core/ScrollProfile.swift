@@ -15,13 +15,20 @@ struct ScrollProfile: Equatable, Codable {
     // Nil leaves the hardware driver's own acceleration untouched.
     var pointer: Int?
 
+    static func defaults(for device: InputSurface) -> Self {
+        guard device == .mouse else { return Self() }
+        // Mos-like wheel normalization and short interpolation make a single
+        // notch travel farther while keeping rapid wheel input responsive.
+        return Self(speed: 270, step: 35, smoothing: 100)
+    }
+
     var changesScroll: Bool {
         reverseVertical || reverseHorizontal || speed != 100 || step != 0 || smoothing != 0 || momentum != 100
     }
 
     func validated(for device: InputSurface) -> Self {
         var p = self
-        p.speed = max(25, min(300, speed))
+        p.speed = max(25, min(600, speed))
         p.step = device == .mouse ? max(0, min(150, step)) : 0
         p.smoothing = max(0, min(300, smoothing))
         p.momentum = device == .trackpad ? max(0, min(200, momentum)) : 100

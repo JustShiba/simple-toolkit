@@ -19,6 +19,16 @@ final class SelectionEditor {
         return clipboard.insert(payload, into: pid, stillSelected: focused)
     }
 
+    func pasteCopiedHistory(to pid: pid_t) -> Bool {
+        let focused = {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
+                && AXIsProcessTrusted() && !IsSecureEventInputEnabled()
+        }
+        guard focused() else { return false }
+        if pid != getpid(), let field = FocusedSelection.focusedElement(pid), !field.isSafeField { return false }
+        return clipboard.pasteCurrent(into: pid, stillSelected: focused)
+    }
+
     func replaceSelection(using command: TextCommand, layout: LayoutPair) {
         // Keep commands in the search field even during an activation change.
         if handleLocalCommand?(command, layout) == true { return }

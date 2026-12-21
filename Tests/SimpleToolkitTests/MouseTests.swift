@@ -31,6 +31,15 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
     #expect(reopened.profile(for: .trackpad).momentum == 45)
 }
 
+@Test func scrollSpeedSupportsMosLikeBoostRange() {
+    #expect(ScrollProfile(speed: 600).validated(for: .mouse).speed == 600)
+    #expect(ScrollProfile(speed: 800).validated(for: .mouse).speed == 600)
+    #expect(ScrollProfile.defaults(for: .mouse).speed == 270)
+    #expect(ScrollProfile.defaults(for: .mouse).step == 35)
+    #expect(ScrollProfile.defaults(for: .mouse).smoothing == 100)
+    #expect(ScrollProfile.defaults(for: .trackpad) == ScrollProfile())
+}
+
 @Test @MainActor func smoothingOnlySchedulesFramesDuringWheelMovement() {
     let engine = ScrollEngine(mouse: .init(smoothing: 120))
     #expect(!engine.animating)

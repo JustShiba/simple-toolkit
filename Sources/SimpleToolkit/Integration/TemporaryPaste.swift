@@ -21,12 +21,16 @@ final class TemporaryPaste {
     init(board: NSPasteboard = .general, send: SendKey? = nil) {
         self.board = board
         self.send = send ?? { pid, code in
-            guard let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else { return false }
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  let source = CGEventSource(stateID: .combinedSessionState),
+                  let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+                  let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return false }
+            source.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                               state: .eventSuppressionStateSuppressionInterval)
             down.flags = .maskCommand
             up.flags = .maskCommand
-            down.postToPid(pid)
-            up.postToPid(pid)
+            down.post(tap: .cgSessionEventTap)
+            up.post(tap: .cgSessionEventTap)
             return true
         }
     }
@@ -50,6 +54,14 @@ final class TemporaryPaste {
     func insert(_ text: String, into pid: pid_t, stillSelected: () -> Bool) {
         guard prepare(text, stillSelected: stillSelected) else { CommandTrace.stage("paste preparation blocked"); return }
         paste(into: pid, stillSelected: stillSelected)
+    }
+
+    /// Maccy-style paste after the selected item has already been copied to
+    /// the system pasteboard. Leave that copy available to the user.
+    @discardableResult
+    func pasteCurrent(into pid: pid_t, stillSelected: () -> Bool) -> Bool {
+        guard pending == nil, waitForCopy == nil, stillSelected() else { return false }
+        return send(pid, UInt16(kVK_ANSI_V))
     }
 
     /// A custom editor may expose only the focus or selection range. Ask

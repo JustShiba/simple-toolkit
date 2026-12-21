@@ -45,6 +45,35 @@ private func location() -> URL {
     #expect(attr[.posixPermissions] as? Int == 0o600)
 }
 
+@Test @MainActor func choosingTextCopiesItAndPromotesItToNewest() async throws {
+    let domain = "clipboard.tests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: domain)!
+    let file = location()
+    let board = NSPasteboard.withUniqueName()
+    let access = Access(defaults: defaults, clipboardCheck: { true }, check: { true })
+    let service = ClipboardService(defaults: defaults, access: access, editor: SelectionEditor(), storageURL: file, board: board)
+    defer {
+        service.setRunning(false)
+        defaults.removePersistentDomain(forName: domain)
+        board.releaseGlobally()
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+    let earlier = Date(timeIntervalSince1970: 12345)
+    let selected = textClip("selected text")
+    try await service.store.insert(textClip("newer item"), from: second, at: earlier.addingTimeInterval(1))
+    try await service.store.insert(selected, from: notes, at: earlier)
+    board.setString("current copy", forType: .string)
+    service.isEnabled = true
+    service.setRunning(true)
+    #expect(service.copy(selected, from: notes))
+    await service.flush()
+    let rows = try await service.store.rows()
+    #expect(rows.first?.title == "selected text")
+    #expect(rows.first?.source == notes)
+    #expect((rows.first?.copied ?? .distantPast) > earlier.addingTimeInterval(1))
+    #expect(board.string(forType: .string) == "selected text")
+}
+
 @Test func storageEnforcesActualByteLimitOldestFirst() async throws {
     let file = location()
     defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
@@ -113,9 +142,11 @@ private func location() -> URL {
     var sent: [UInt16] = []
     let paste = TemporaryPaste(board: board) { _, key in
         sent.append(key)
-        #expect(board.data(forType: .rtf) == rich)
-        #expect(board.string(forType: .string) == "hello")
-        #expect(ClipboardReader.capture(board, revision: board.changeCount, app: notes, ignored: [], budget: 10_000) == nil)
+        if sent.count == 1 {
+            #expect(board.data(forType: .rtf) == rich)
+            #expect(board.string(forType: .string) == "hello")
+            #expect(ClipboardReader.capture(board, revision: board.changeCount, app: notes, ignored: [], budget: 10_000) == nil)
+        }
         return true
     }
     #expect(!paste.insert(clip, into: 42, stillSelected: { false }))
@@ -126,7 +157,10 @@ private func location() -> URL {
     paste.restore()
     #expect(restored == board.changeCount)
     #expect(board.string(forType: .string) == "последняя копия")
+    #expect(paste.pasteCurrent(into: 42, stillSelected: { true }))
+    #expect(sent == [9, 9])
     #expect(paste.insert(clip, into: 42, stillSelected: { true }))
+    #expect(sent == [9, 9, 9])
     board.clearContents()
     board.setString("скопировано позже", forType: .string)
     paste.restore()

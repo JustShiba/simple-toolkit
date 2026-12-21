@@ -21,8 +21,8 @@
 "mouse.device" = "Choose which device to configure. Switching tabs keeps the other profile active. A touch-sensitive mouse with gestures may be detected as a trackpad.";
 "mouse.reset" = "Reset restores system tracking speed and default scrolling for the selected device only.";
 "mouse.pointer" = "Adjusts pointer sensitivity. A higher value moves the pointer farther for the same movement. Reset restores Auto.";
-"mouse.speed" = "Scales scrolling distance. 100% keeps the usual step. At 150%, each movement scrolls one and a half times as far.";
-"mouse.step" = "Distance in points per wheel notch at 100% speed. Auto uses the step supplied by macOS.";
+"mouse.speed" = "Increases or reduces scrolling. 100% keeps the original speed, 300% triples the distance, and 600% gives the maximum boost.";
+"mouse.step" = "Minimum distance per wheel notch. The default profile uses 35 pt and 270% speed. Auto uses the step supplied by macOS.";
 "mouse.smoothing" = "Spreads each wheel movement over time. More milliseconds make scrolling smoother and longer. Set it to zero for an immediate response.";
 "mouse.momentum" = "Controls how far scrolling continues after you lift your fingers. 100% keeps macOS momentum. 0% stops immediately.";
 "mouse.reverseVertical" = "Reverses up and down relative to macOS for this device only. Horizontal scrolling is unchanged.";

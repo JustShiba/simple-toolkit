@@ -193,8 +193,9 @@ final class ClipboardService: ToolkitService {
         enqueue { store in try await store.delete(id) }
     }
 
-    /// Only the explicit Copy menu command replaces the last system copy.
-    func copy(_ payload: ClipPayload) -> Bool {
+    /// Copy the selected item. Text selections also re-enter history at the top,
+    /// matching the clipboard order shown after a fresh copy.
+    func copy(_ payload: ClipPayload, from source: ClipSource? = nil) -> Bool {
         access.refresh(screen: false)
         guard running, access.trusted, access.canReadClipboard,
               let items = payload.pasteboardItems(temporary: false) else { return false }
@@ -203,7 +204,17 @@ final class ClipboardService: ToolkitService {
         board.prepareForNewContents(with: .currentHostOnly)
         let success = board.writeObjects(items)
         revision = board.changeCount
+        if success, let source {
+            let copied = Date()
+            enqueue { store in _ = try await store.insert(payload, from: source, at: copied) }
+        }
         return success
+    }
+
+    func pasteCopiedHistory(to pid: pid_t) -> Bool {
+        access.refresh(screen: false)
+        guard running, access.trusted, access.canReadClipboard, board.changeCount == revision else { return false }
+        return editor.pasteCopiedHistory(to: pid)
     }
 
     func showHistory() {
