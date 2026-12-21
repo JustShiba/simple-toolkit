@@ -127,13 +127,14 @@ extension MouseService {
         rows.append(toggle(L("Реверс по вертикали"), "reverseVertical", \.reverseVertical))
         rows.append(toggle(L("Реверс по горизонтали"), "reverseHorizontal", \.reverseHorizontal))
         let help = device == .mouse
-            ? L("Шаг — минимальное расстояние за деление, крупные импульсы сохраняют свой размер. Для профиля Mos 35 пт и 300% соответствуют Step 35 и Speed 3.00. Плавность 115 мс близка к Duration 3.9.")
+            ? L("«Быстрый профиль» задаёт шаг 35 пт, скорость 300% и плавность 115 мс. Это близко к Mos с параметрами 35, 3.00 и 3.90.")
             : L("Инерция задаёт прокрутку после отрыва пальцев. Сенсорные мыши с жестами могут использовать этот профиль.")
         let preset: ActionButton? = device == .mouse ? ActionButton(L("Быстрый профиль")) { [weak controller] in
+            let profile = ScrollProfile.defaults(for: .mouse)
             self.edit(.mouse) {
-                $0.speed = 300
-                $0.step = 35
-                $0.smoothing = 115
+                $0.speed = profile.speed
+                $0.step = profile.step
+                $0.smoothing = profile.smoothing
             }
             controller?.render()
         } : nil

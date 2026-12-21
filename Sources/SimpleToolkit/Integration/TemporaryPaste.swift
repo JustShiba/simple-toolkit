@@ -20,19 +20,28 @@ final class TemporaryPaste {
 
     init(board: NSPasteboard = .general, send: SendKey? = nil) {
         self.board = board
-        self.send = send ?? { pid, code in
-            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-                  let source = CGEventSource(stateID: .combinedSessionState),
-                  let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return false }
-            source.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
-                                                               state: .eventSuppressionStateSuppressionInterval)
-            down.flags = .maskCommand
-            up.flags = .maskCommand
+        self.send = send ?? { pid, key in
+            guard let (down, up) = Self.commandEvents(key),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  !IsSecureEventInputEnabled() else { return false }
             down.post(tap: .cgSessionEventTap)
             up.post(tap: .cgSessionEventTap)
             return true
         }
+    }
+
+    static func commandEvents(_ key: UInt16) -> (CGEvent, CGEvent)? {
+        let layout = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
+        let code = layout.map { KeyboardLayouts.commandKey(key, in: $0) } ?? key
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return nil }
+        source.setLocalEventsFilterDuringSuppressionState([.permitLocalMouseEvents, .permitSystemDefinedEvents],
+                                                         state: .eventSuppressionStateSuppressionInterval)
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return nil }
+        // Some editors also check which physical Command key is held.
+        down.flags = [.maskCommand, CGEventFlags(rawValue: UInt64(NX_DEVICELCMDKEYMASK))]
+        up.flags = down.flags
+        return (down, up)
     }
 
     /// Keep all selected formats and the user's most recent copy independent.
@@ -60,6 +69,9 @@ final class TemporaryPaste {
     /// the system pasteboard. Leave that copy available to the user.
     @discardableResult
     func pasteCurrent(into pid: pid_t, stillSelected: () -> Bool) -> Bool {
+        // A new explicit copy supersedes a still-pending temporary paste.
+        // Its old restore task must neither block nor overwrite the new item.
+        if let pending, pending.revision != board.changeCount { restore() }
         guard pending == nil, waitForCopy == nil, stillSelected() else { return false }
         return send(pid, UInt16(kVK_ANSI_V))
     }

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class ImageService: Utility {
     var openSettings: (() -> Void)?
+    var willPresent: (() -> Void)?
     private var editor: ImageEditor?
     private var active = false
     var isPresenting: Bool { editor?.window?.isVisible == true }
@@ -82,6 +83,7 @@ final class ImageService: Utility {
 
     private func open(_ urls: [URL]) {
         guard active else { openSettings?(); return }
+        willPresent?()
         if editor == nil {
             let new = ImageEditor(defaults: defaults)
             new.onClose = { [weak self] in self?.editor = nil }

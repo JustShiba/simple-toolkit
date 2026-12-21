@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Testing
 @testable import SimpleToolkit
 
@@ -60,15 +61,16 @@ private func location() -> URL {
     }
     let earlier = Date(timeIntervalSince1970: 12345)
     let selected = textClip("selected text")
-    try await service.store.insert(textClip("newer item"), from: second, at: earlier.addingTimeInterval(1))
     try await service.store.insert(selected, from: notes, at: earlier)
+    try await service.store.insert(textClip("newer item"), from: second, at: earlier.addingTimeInterval(1))
+    #expect(try await service.store.rows().first?.title == "newer item")
     board.setString("current copy", forType: .string)
     service.isEnabled = true
     service.setRunning(true)
     #expect(service.copy(selected, from: notes))
     await service.flush()
     let rows = try await service.store.rows()
-    #expect(rows.first?.title == "selected text")
+    #expect(rows.map(\.title) == ["selected text", "newer item"])
     #expect(rows.first?.source == notes)
     #expect((rows.first?.copied ?? .distantPast) > earlier.addingTimeInterval(1))
     #expect(board.string(forType: .string) == "selected text")
@@ -126,11 +128,99 @@ private func location() -> URL {
     #expect(ClipboardReader.capture(board, revision: board.changeCount - 1, app: notes, ignored: [], budget: 10) == nil)
 }
 
-@Test @MainActor func historyPanelIsKeyCapableWithoutActivatingItsApp() {
-    let panel = HistoryPanel(interactive: true)
-    #expect(panel.styleMask.contains(.nonactivatingPanel))
-    #expect(panel.canBecomeKey)
-    #expect(!panel.canBecomeMain)
+@Test @MainActor func historyReopensCleanlyAndAcceptsNavigationBeforeTheFirstRead() async throws {
+    _ = NSApplication.shared
+    let domain = "clipboard.picker." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: domain)!
+    let file = location()
+    let board = NSPasteboard.withUniqueName()
+    let editor = SelectionEditor()
+    let access = Access(defaults: defaults, clipboardCheck: { true }, check: { true })
+    let service = ClipboardService(defaults: defaults, access: access, editor: editor, storageURL: file, board: board)
+    defer {
+        service.closeHistory()
+        defaults.removePersistentDomain(forName: domain)
+        board.releaseGlobally()
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+    for text in ["older", "newer"] {
+        try await service.store.insert(textClip(text), from: notes, at: Date())
+    }
+    var delivered: [String] = []
+    let picker = HistoryPicker(service: service) { delivered.append($0.plain); return true }
+    let point = try #require(NSScreen.main).visibleFrame.origin
+    func press(_ code: UInt16) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: picker.panel.windowNumber, context: nil, characters: "",
+                                     charactersIgnoringModifiers: "", isARepeat: false, keyCode: code)!
+        picker.panel.sendEvent(event)
+    }
+    service.present(picker, at: point)
+    let search = try #require(picker.panel.initialFirstResponder as? NSSearchField)
+    let tables = picker.panel.body.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? HistoryTable }
+    let table = try #require(tables.first)
+    #expect(table.acceptsFirstMouse(for: nil) && !table.acceptsFirstResponder)
+    search.stringValue = "newer"
+    picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    press(36)
+    press(53)
+    #expect(!service.isShowingHistory)
+    #expect(editor.handleLocalCommand?(.letterCase, LayoutPair([])) == false)
+    for expected in ["older", "newer"] {
+        service.present(picker, at: point)
+        #expect(search.stringValue.isEmpty && search.currentEditor() != nil)
+        #expect(table.numberOfColumns == 1 && service.isShowingHistory)
+        if expected == "older" { press(125) }
+        press(36)
+        let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+        while service.isShowingHistory && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(!service.isShowingHistory)
+        #expect(delivered.last == expected)
+    }
+    #expect(delivered == ["older", "newer"])
+    #expect(board.string(forType: .string) == nil)
+}
+
+@Test @MainActor func pasteUsesTheCommandLayerOfTheKeyboardLayout() throws {
+    for (name, paste, copy) in [("ABC", 9, 8), ("Dvorak", 47, 34), ("DVORAK-QWERTYCMD", 9, 8), ("Russian", 9, 8)] {
+        let filter = [kTISPropertyInputSourceID!: "com.apple.keylayout." + name] as CFDictionary
+        let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource]
+        let layout = try #require(list?.first)
+        #expect(KeyboardLayouts.commandKey(9, in: layout) == UInt16(paste))
+        #expect(KeyboardLayouts.commandKey(8, in: layout) == UInt16(copy))
+    }
+}
+
+@Test @MainActor func historyPasteSendsOneMatchingCommandKeyPair() throws {
+    let (down, up) = try #require(TemporaryPaste.commandEvents(UInt16(kVK_ANSI_V)))
+    #expect(down.type == .keyDown && up.type == .keyUp)
+    #expect(down.getIntegerValueField(.keyboardEventKeycode) == up.getIntegerValueField(.keyboardEventKeycode))
+    #expect(down.flags == up.flags)
+    #expect(down.flags.contains(.maskCommand))
+    #expect(down.flags.rawValue & UInt64(NX_DEVICELCMDKEYMASK) != 0)
+    #expect(down.flags.intersection([.maskShift, .maskAlternate, .maskControl]).isEmpty)
+}
+
+@Test @MainActor func newHistoryTextSupersedesTemporaryPasteWithoutWaitingForRestore() {
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    board.setString("original", forType: .string)
+    var sent: [String] = []
+    let paste = TemporaryPaste(board: board) { _, _ in
+        sent.append(board.string(forType: .string) ?? "")
+        return true
+    }
+    #expect(paste.insert(textClip("temporary"), into: 42, stillSelected: { true }))
+    #expect(!paste.pasteCurrent(into: 42, stillSelected: { true }))
+    board.clearContents()
+    board.setString("new selection", forType: .string)
+    #expect(!paste.pasteCurrent(into: 42, stillSelected: { false }))
+    #expect(paste.pasteCurrent(into: 42, stillSelected: { true }))
+    paste.restore()
+    #expect(board.string(forType: .string) == "new selection")
+    #expect(sent == ["temporary", "new selection"])
 }
 
 @Test @MainActor func captureAndPastePreserveFormatsAndLastCopy() throws {

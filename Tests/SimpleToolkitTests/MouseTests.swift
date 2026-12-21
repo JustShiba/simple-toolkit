@@ -51,6 +51,23 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
     #expect(!engine.running && !engine.animating)
 }
 
+@Test @MainActor func highResolutionWheelSmoothsButTrackpadSequencesKeepNativeMotion() {
+    let engine = ScrollEngine(mouse: .defaults(for: .mouse))
+    defer { engine.stop() }
+    let wheel = scroll(pixels: true, y: 1)
+    #expect(!engine.process(wheel))
+    #expect(engine.animating)
+    let gesture = scroll(pixels: true, y: -7)
+    gesture.setIntegerValueField(.scrollWheelEventScrollCount, value: 2)
+    #expect(engine.process(gesture))
+    #expect(gesture.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -7)
+    #expect(!engine.animating)
+    let wheelBurst = scroll(y: 8)
+    wheelBurst.setIntegerValueField(.scrollWheelEventScrollCount, value: 2)
+    #expect(!engine.process(wheelBurst))
+    #expect(engine.animating)
+}
+
 @Test @MainActor func noScrollHookAtDefaultsOrWithoutAccess() {
     let name = "mouse.tests." + UUID().uuidString
     let d = UserDefaults(suiteName: name)!
@@ -91,6 +108,9 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
     #expect(belowStep.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 35)
     #expect(engine.process(aboveStep))
     #expect(aboveStep.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 80)
+    let pixelWheel = scroll(pixels: true, y: -2)
+    #expect(engine.process(pixelWheel))
+    #expect(pixelWheel.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == -35)
 }
 
 @Test @MainActor func momentumPreservesGestureBoundariesAndFractionalMotion() {
@@ -128,7 +148,7 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
         motion.push(.init(-40, 100), milliseconds: 180, at: 0)
         var total = SIMD2<Int32>.zero
         for index in 1...rate {
-            total &+= motion.next(at: Double(index) / Double(rate))
+            total &+= motion.next(at: Double(index) / Double(rate), frameInterval: 1 / Double(rate))
         }
         #expect(total == SIMD2<Int32>(-40, 100))
         #expect(!motion.active)
@@ -136,6 +156,51 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
         motion.push(.init(0, -20), milliseconds: 120, at: 1.01)
         #expect(motion.next(at: 1.5).y == -20)
     }
+}
+
+@Test func fastWheelBuildsSpeedAndSettlesWithoutALateJump() {
+    for hz in [60, 120, 144] {
+        func frames(_ notches: Int) -> [Int32] {
+            var motion = WheelMotion()
+            var frames = [Int32]()
+            for frame in 0..<(hz * 2) {
+                if frame < notches * 2 && frame.isMultiple(of: 2) {
+                    motion.push(.init(0, 105), milliseconds: 115, at: Double(frame) / Double(hz))
+                }
+                frames.append(motion.next(at: Double(frame + 1) / Double(hz), frameInterval: 1 / Double(hz)).y)
+            }
+            #expect(!motion.active)
+            return frames
+        }
+        let single = frames(1)
+        let burst = frames(10)
+        #expect(single.reduce(0,+) == 105)
+        #expect(burst.reduce(0,+) == 1050)
+        #expect(single[0] > 0 && single[0] < single.max()!)
+        // Same early response on high-refresh screens as at 60 Hz.
+        #expect((65...73).contains(single.prefix(12).reduce(0,+)))
+        #expect(burst.max()! > 3 * single.max()!)
+        for sequence in [single, burst] {
+            let moving = sequence.indices.filter { sequence[$0] != 0 }
+            #expect(sequence.allSatisfy { $0 >= 0 })
+            #expect(moving.last.map { sequence[$0] } == 1)
+            #expect(moving.last == moving.count - 1)
+        }
+    }
+}
+
+@Test func wheelReversalCancelsOnlyTheReversedAxis() {
+    var motion = WheelMotion()
+    motion.push(.init(50, 105), milliseconds: 115, at: 0)
+    let first = motion.next(at: 0.06)
+    #expect(first.x > 0 && first.y > 0)
+    motion.push(.init(0, -40), milliseconds: 115, at: 0.06)
+    let reversed = motion.next(at: 0.08)
+    #expect(reversed.y < 0)
+    let remaining = motion.next(at: 2)
+    #expect(first.x + reversed.x + remaining.x == 50)
+    #expect(reversed.y + remaining.y == -40)
+    #expect(!motion.active)
 }
 
 @Test @MainActor func pointerOverrideRestoresOnlyItsOwnChange() {

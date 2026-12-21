@@ -49,35 +49,62 @@ struct ScrollAxis {
     }
 }
 
-/// Time-based decay. Keep subpixel movement until it adds up to a pixel,
-/// and flush the remainder at the deadline, even after a late display frame.
+/// Two exponential stages, integrated over the actual time between frames.
+/// The first accumulates successive notches, the second smooths changes in
+/// velocity. Both store distance left, so quantization never feeds back.
 struct WheelMotion {
+    private var input = SIMD2<Double>.zero
     private var remaining = SIMD2<Double>.zero
     private var lastTime = 0.0
     private var duration = 0.0
-    private var deadline = 0.0
     var active: Bool { remaining != .zero }
 
     mutating func push(_ delta: SIMD2<Int32>, milliseconds: Int, at now: Double) {
-        if !active || now >= deadline { remaining = .zero; lastTime = now }
+        if !active { lastTime = now }
         duration = Double(max(1, milliseconds)) / 1000
-        // Keep the frame stream alive until the interpolation tail is nearly gone.
-        deadline = now + 5 * duration
         for axis in 0..<2 where delta[axis] != 0 {
             let value = Double(delta[axis])
-            if remaining[axis] * value < 0 { remaining[axis] = 0 }
+            if remaining[axis] * value < 0 {
+                input[axis] = 0
+                remaining[axis] = 0
+            }
+            input[axis] += value
             remaining[axis] += value
         }
     }
 
-    mutating func next(at now: Double) -> SIMD2<Int32> {
-        guard active else { return .zero }
-        let amount = now >= deadline ? 1 : 1 - exp(-max(0, now - lastTime) / duration)
+    mutating func next(at now: Double, frameInterval: Double = 1.0 / 60) -> SIMD2<Int32> {
+        guard active, now > lastTime else { return .zero }
+        // The slider is calibrated at 60 Hz. Keep the same ramp in frames on
+        // faster displays, accounting for missed frames using elapsed time.
+        let rateScale = 1 / min(1, max(0.25, 60 * frameInterval))
+        let elapsed = (now - lastTime) * rateScale / duration
         lastTime = now
+        // A 71 ms velocity filter at the 115 ms preset matches the reference
+        // ramp without buffering the first frame. Scale both stages together.
+        let ratio = 0.62
+        let travel = exp(-elapsed)
+        let velocity = exp(-elapsed / ratio)
+        let previous = remaining
+        remaining = previous * velocity + input * ((travel - velocity) / (1 - ratio))
+        input *= travel
         var output = SIMD2<Int32>.zero
         for axis in 0..<2 {
-            output[axis] = Int32(clamping: Int((amount * remaining[axis]).rounded()))
-            remaining[axis] -= Double(output[axis])
+            // Once past peak speed, finish at one pixel per frame instead of
+            // waiting several frames to emit each of the last few pixels.
+            let left = remaining[axis]
+            if abs(left) >= 1, abs(left) > abs(input[axis]) * (1 + ratio),
+               abs(previous[axis] - left) < 1 {
+                remaining[axis] = previous[axis] - (left > 0 ? 1 : -1)
+                input[axis] *= remaining[axis] / left
+            }
+            // Quantize only the difference between whole positions.
+            // Never save up a jump to send after the movement has settled.
+            output[axis] = Int32(clamping: Int(previous[axis]) - Int(remaining[axis]))
+            if abs(remaining[axis]) < 1 {
+                remaining[axis] = 0
+                input[axis] = 0
+            }
         }
         return output
     }

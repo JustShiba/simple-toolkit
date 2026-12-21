@@ -23,8 +23,11 @@ final class ClipboardService: ToolkitService {
     private var sleepReasons: Set<Notification.Name> = []
     private var lastWrite: Task<Void, Never>?
     private var picker: HistoryPicker?
-    var isShowingHistory: Bool { picker != nil }
-    func closeHistory() { picker?.dismiss() }
+    var isShowingHistory: Bool { picker?.isOpen == true }
+    func closeHistory() {
+        picker?.dismiss()
+        picker = nil
+    }
     var openPreferences: (() -> Void)?
     var imagesEnabled: (() -> Bool)?
     var editImage: ((ClipPayload, Bool) -> Void)?
@@ -43,7 +46,7 @@ final class ClipboardService: ToolkitService {
             .appendingPathComponent("Simple Toolkit/Clipboard/history.sqlite3")
         store = ClipboardStore(file: file, capacity: Self.size(defaults) * Self.mib)
         editor.handleLocalCommand = { [weak self] command, layout in
-            guard let picker = self?.picker else { return false }
+            guard let picker = self?.picker, picker.isOpen else { return false }
             picker.convertQuery(using: command, layout: layout)
             return true
         }
@@ -126,7 +129,7 @@ final class ClipboardService: ToolkitService {
         if !run {
             timer?.invalidate()
             timer = nil
-            picker?.dismiss()
+            closeHistory()
             return
         }
         // Never import a copy made before the user opted in, or while paused.
@@ -218,31 +221,23 @@ final class ClipboardService: ToolkitService {
     }
 
     func showHistory() {
-        if let picker {
-            let active = picker.panel.isVisible && picker.panel.isKeyWindow
-            picker.dismiss(returnFocus: active)
-            if active { return }
+        if isShowingHistory {
+            picker?.dismiss(returnFocus: true)
+            return
         }
         access.refresh(screen: false)
         guard running, access.trusted, access.canReadClipboard,
               let app = NSWorkspace.shared.frontmostApplication else { return }
-        let window = HistoryPicker(service: self, destination: app) { [weak self] data in
-            guard !app.isTerminated else { return false }
-            return self?.paste(data, to: app.processIdentifier) ?? false
-        }
-        present(window, at: NSEvent.mouseLocation)
-        // Request focus before potentially expensive pasteboard decoding.
-        // The asynchronous first query waits for this write via flush().
+        // Reuse only the controls. The target, query and rows belong to one opening.
+        present(picker ?? HistoryPicker(service: self), at: NSEvent.mouseLocation, destination: app)
+        // Capture a just-copied item before the first query awaits flush().
         appLostFocus(app)
     }
 
-    func present(_ window: HistoryPicker, at point: NSPoint) {
+    func present(_ window: HistoryPicker, at point: NSPoint, destination: NSRunningApplication? = nil) {
         picker?.dismiss()
         picker = window
-        window.didClose = { [weak self, weak window] in
-            if self?.picker === window { self?.picker = nil }
-        }
-        window.show(at: point)
+        window.show(at: point, destination: destination)
     }
 
     func paste(_ payload: ClipPayload, to pid: pid_t) -> Bool {

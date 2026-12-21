@@ -172,11 +172,11 @@
 "Инерция" = "Momentum";
 "Реверс по вертикали" = "Reverse vertical scrolling";
 "Реверс по горизонтали" = "Reverse horizontal scrolling";
-"Шаг задаёт расстояние за деление колеса при скорости 100%. В режиме «Авто» используется шаг macOS." = "Step sets the distance per wheel notch at 100% speed. Auto uses the macOS default.";
+"«Быстрый профиль» задаёт шаг 35 пт, скорость 300% и плавность 115 мс. Это близко к Mos с параметрами 35, 3.00 и 3.90." = "Fast profile sets the step to 35 pt, speed to 300% and smoothing to 115 ms. This approximates Mos settings of 35, 3.00 and 3.90.";
 "Инерция задаёт прокрутку после отрыва пальцев. Сенсорные мыши с жестами могут использовать этот профиль." = "Momentum controls scrolling after you lift your fingers. Touch-sensitive mice may use this profile.";
 "Прокрутка" = "Scrolling";
 "Быстрый профиль" = "Fast profile";
-"Применить профиль прокрутки, близкий к настройкам Mos" = "Apply scrolling settings close to the Mos defaults";
+"Применить профиль прокрутки, близкий к настройкам Mos" = "Apply a fast scrolling profile similar to Mos";
 "Нажмите на название сервиса, чтобы настроить его." = "Click a service name to adjust its settings.";
 "Сочетания клавиш" = "Keyboard Shortcuts";
 "Открыть настройки…" = "Open Settings…";

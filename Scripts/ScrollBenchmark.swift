@@ -29,7 +29,7 @@ struct ScrollBenchmark {
         measure("smoothing, 120 Hz") { i in
             let time = Double(i) / 120
             if i % 12 == 0 { curve.push(.init(0, 60), milliseconds: 120, at: time) }
-            return Int64(curve.next(at: time + 1 / 120).y)
+            return Int64(curve.next(at: time + 1 / 120, frameInterval: 1.0 / 120).y)
         }
         precondition(!engine.running)
     }

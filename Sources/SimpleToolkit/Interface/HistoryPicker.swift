@@ -3,10 +3,16 @@ import AppKit
 @MainActor
 final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
     let panel = HistoryPanel(interactive: true)
-    let preview = HistoryPreview()
-    private let service: ClipboardService
-    private let destination: NSRunningApplication?
-    private let deliver: (ClipPayload) -> Bool
+    private var bubble: HistoryPreview?
+    var preview: HistoryPreview {
+        if let bubble { return bubble }
+        let view = HistoryPreview()
+        bubble = view
+        return view
+    }
+    private unowned let service: ClipboardService
+    private var destination: NSRunningApplication?
+    private let deliver: ((ClipPayload) -> Bool)?
     private let search = NSSearchField()
     private let scroll = NSScrollView()
     private let table = HistoryTable()
@@ -21,19 +27,19 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     private var displayedID: Int64?
     private var outsideMonitor: Any?
     private var localMonitor: Any?
-    private var closed = false
+    private(set) var isOpen = false
     private weak var previousWindow: NSWindow?
     private var confirming = false
     private var menuTracking = false
     private var filtering = false
-    private var pendingChoice: Int?
+    private enum PendingChoice { case highlighted, row(Int) }
+    private var pendingChoice: PendingChoice?
+    private var pendingHighlight = 0
     private lazy var preferences = HistoryButton(L("Настройки…"), symbol: "gearshape") { [weak self] in self?.settings() }
     private lazy var clear = HistoryButton(L("Очистить…"), symbol: "trash") { [weak self] in self?.clearHistory() }
-    var didClose: (() -> Void)?
 
-    init(service: ClipboardService, destination: NSRunningApplication? = nil, deliver: @escaping (ClipPayload) -> Bool) {
+    init(service: ClipboardService, deliver: ((ClipPayload) -> Bool)? = nil) {
         self.service = service
-        self.destination = destination
         self.deliver = deliver
         super.init()
         panel.title = L("История буфера")
@@ -41,22 +47,29 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
         panel.handleKey = { [weak self] event in self?.key(event) ?? false }
     }
 
-    func show(at point: NSPoint) {
+    func show(at point: NSPoint, destination: NSRunningApplication?) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main,
-              destination?.isActive != false else {
-            dismiss()
-            return
-        }
-        // Establish the keyboard target in the shortcut callback itself.
-        // A slow store read must never leave the old text field accepting input.
+              destination?.isActive != false, !isOpen else { return }
+        self.destination = destination
+        isOpen = true
         initialPosition = (point, screen.visibleFrame)
-        present(HistoryLayout(cursor: point, visible: screen.visibleFrame, count: 11))
-        if !closed { reload() }
-    }
-
-    private func present(_ bounds: HistoryLayout) {
+        let bounds = HistoryLayout(cursor: point, visible: screen.visibleFrame, count: 11)
         placement = bounds
         panel.setFrame(bounds.list, display: false)
+        if search.superview == nil { buildControls(bounds) }
+        empty.stringValue = L("Загрузка…")
+        empty.isHidden = false
+        clear.isEnabled = false
+        if destination?.processIdentifier == getpid() { previousWindow = NSApp.keyWindow }
+        // The snapshot runner has no destination and stays offscreen.
+        if destination != nil { panel.showPanel() }
+        panel.makeFirstResponder(search)
+        guard isOpen else { return }
+        if destination != nil { monitorOutsideClicks() }
+        reload()
+    }
+
+    private func buildControls(_ bounds: HistoryLayout) {
         panel.contentView?.layoutSubtreeIfNeeded()
         let w = bounds.list.width
         let h = bounds.list.height
@@ -115,54 +128,47 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
             button.onHover = { [weak self] in self?.hidePreview() }
             surface.addSubview(button)
         }
-        clear.isEnabled = false
         panel.initialFirstResponder = search
-        panel.makeFirstResponder(search)
-        // The snapshot runner has no destination. Keep it entirely offscreen
-        // and never take user input while measuring and rendering test data.
-        guard let destination else {
-            panel.contentView?.layoutSubtreeIfNeeded()
-            return
-        }
-        if destination.processIdentifier == getpid() { previousWindow = NSApp.keyWindow }
-        panel.showPanel()
-        ensureKeyboardFocus()
-        DispatchQueue.main.async { [weak self] in self?.ensureKeyboardFocus() }
+    }
+
+    private func monitorOutsideClicks() {
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
         outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] _ in
             if self?.menuTracking == false { self?.dismiss() }
         }
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
-            if let self, !self.menuTracking, event.window !== self.panel, event.window !== self.preview.panel { self.dismiss() }
+            if let self, !self.menuTracking, event.window !== self.panel, event.window !== self.bubble?.panel { self.dismiss() }
             return event
         }
     }
 
-    @objc private func ensureKeyboardFocus() {
-        guard !closed, !menuTracking else { return }
-        if !panel.isKeyWindow { panel.makeKey() }
-        if search.currentEditor() == nil || panel.firstResponder !== search.currentEditor() {
-            panel.makeFirstResponder(search)
-        }
-    }
-
     func dismiss(returnFocus: Bool = false) {
-        guard !closed else { return }
-        closed = true
+        guard isOpen else { return }
+        isOpen = false
         queryTask?.cancel()
-        previewTask?.cancel()
         selectionTask?.cancel()
+        queryTask = nil
+        selectionTask = nil
         if let outsideMonitor { NSEvent.removeMonitor(outsideMonitor) }
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
-        NotificationCenter.default.removeObserver(self)
-        panel.delegate = nil
-        preview.panel.orderOut(nil)
+        outsideMonitor = nil
+        localMonitor = nil
+        hidePreview()
+        bubble = nil
+        panel.orderOut(nil)
         if returnFocus, destination?.processIdentifier == getpid(), NSApp.isActive,
            previousWindow?.isVisible == true {
             previousWindow?.makeKey()
         }
-        panel.orderOut(nil)
-        didClose?()
+        destination = nil
+        previousWindow = nil
+        menuTracking = false
+        if confirming { setConfirming(false) }
+        panel.makeFirstResponder(nil)
+        search.stringValue = ""
+        rows.removeAll()
+        table.reloadData()
+        icons.removeAll()
     }
 
     func windowDidResignKey(_ notification: Notification) {
@@ -170,26 +176,30 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     }
 
     func controlTextDidChange(_ obj: Notification) {
+        guard isOpen else { return }
         if confirming { setConfirming(false) }
         reload()
     }
 
     private func reload(index: Int = 0) {
         queryTask?.cancel()
+        selectionTask?.cancel()
+        selectionTask = nil
         hidePreview()
         filtering = true
         pendingChoice = nil
+        pendingHighlight = index
         let term = search.stringValue
         queryTask = Task { [weak self, service] in
             await service.flush()
             guard !Task.isCancelled else { return }
             let matches = try? await service.store.rows(matching: term)
             guard !Task.isCancelled else { return }
-            self?.update(matches, selecting: index)
+            self?.update(matches)
         }
     }
 
-    private func update(_ matches: [ClipRow]?, selecting index: Int = 0) {
+    private func update(_ matches: [ClipRow]?) {
         filtering = false
         rows = matches ?? []
         if let position = initialPosition {
@@ -205,14 +215,17 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
         empty.stringValue = matches == nil ? L("Не удалось открыть историю") :
             (search.stringValue.isEmpty ? L("Скопируйте текст, файл или изображение") : L("Ничего не найдено"))
         if !rows.isEmpty {
-            let selected = min(rows.count - 1, max(0, index))
+            let selected = min(rows.count - 1, max(0, pendingHighlight))
             table.selectRowIndexes(IndexSet(integer: selected), byExtendingSelection: false)
             table.scrollRowToVisible(selected)
         }
         if search.stringValue.isEmpty { clear.isEnabled = !rows.isEmpty }
         if let pendingChoice {
             self.pendingChoice = nil
-            choose(pendingChoice)
+            switch pendingChoice {
+            case .highlighted: choose(table.selectedRow)
+            case .row(let index): choose(index)
+            }
         }
     }
 
@@ -239,8 +252,10 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     }
 
     func highlight(_ index: Int, scrollTo: Bool = false) {
-        guard rows.indices.contains(index), !confirming, !filtering, !menuTracking else { return }
-        table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        guard rows.indices.contains(index), !confirming, !filtering, !menuTracking, selectionTask == nil else { return }
+        if table.selectedRow != index {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        }
         if scrollTo { table.scrollRowToVisible(index) }
         let row = rows[index]
         guard displayedID != row.id, let placement else { return }
@@ -273,18 +288,19 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
         let index = table.selectedRow
         guard rows.indices.contains(index), rows[index].id == id,
               let y = anchorY(at: index) else { hidePreview(); return }
-        if preview.panel.isVisible { preview.position(layout: placement, rowY: y) }
+        if let bubble, bubble.panel.isVisible { bubble.position(layout: placement, rowY: y) }
     }
 
     private func hidePreview() {
         previewTask?.cancel()
+        previewTask = nil
         displayedID = nil
-        preview.panel.orderOut(nil)
+        bubble?.panel.orderOut(nil)
     }
 
     // With just a caret, convert the whole query. Never edit behind the picker.
     func convertQuery(using command: TextCommand, layout: LayoutPair) {
-        guard !closed, !menuTracking, !confirming else { return }
+        guard isOpen, !menuTracking, !confirming else { return }
         if let editor = search.currentEditor() as? NSTextView {
             guard !editor.hasMarkedText() else { return }
             SelectionEditor.replaceLocal(in: editor, using: command, layout: layout, entireFieldIfEmpty: true)
@@ -302,7 +318,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     private enum RowAction: Int { case insert, plain, copy, delete, edit, enableAndEdit }
 
     private func contextMenu(for index: Int) -> NSMenu? {
-        guard !closed, !filtering, !confirming, rows.indices.contains(index) else { return nil }
+        guard isOpen, !filtering, !confirming, rows.indices.contains(index) else { return nil }
         hidePreview()
         table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
         let row = rows[index]
@@ -337,7 +353,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     func menuDidClose(_ menu: NSMenu) { menuTracking = false }
 
     @objc private func contextAction(_ sender: NSMenuItem) {
-        guard !closed, !filtering, let id = sender.representedObject as? Int64,
+        guard isOpen, !filtering, let id = sender.representedObject as? Int64,
               let index = rows.firstIndex(where: { $0.id == id }), let action = RowAction(rawValue: sender.tag)
         else { return }
         if action == .delete {
@@ -352,15 +368,17 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     @objc private func clicked() { if !filtering { choose(table.clickedRow) } }
 
     private func choose(_ index: Int, action: RowAction = .insert) {
-        if filtering { pendingChoice = index; return }
+        if filtering { pendingChoice = .row(index); return }
         guard !confirming, rows.indices.contains(index), selectionTask == nil else { return }
-        let id = rows[index].id
         let row = rows[index]
-        selectionTask = Task { [weak self, service, deliver] in
-            let payload = try? await service.store.payload(id)
-            guard let self, !self.closed, !Task.isCancelled else { return }
+        let input = ModifierGesture.pasteInputCounter
+        let target = destination
+        hidePreview()
+        selectionTask = Task { [weak self, service] in
+            let payload = try? await service.store.payload(row.id)
+            guard let self, self.isOpen, !Task.isCancelled else { return }
+            self.selectionTask = nil
             guard let data = action == .plain ? payload?.unformatted : payload else {
-                self.selectionTask = nil
                 self.reload()
                 NSSound.beep()
                 return
@@ -370,37 +388,27 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
                 service.editImage?(data, action == .enableAndEdit)
                 return
             }
-            let copiedText = row.kind == .text || row.kind == .link
+            // Return the keyboard to the original app before changing the board.
+            // A nonactivating panel never requires waiting for app activation.
+            self.dismiss(returnFocus: true)
+            let source = row.kind == .text || row.kind == .link ? row.source : nil
             if action == .copy {
-                let source = copiedText ? row.source : nil
                 if !service.copy(data, from: source) { NSSound.beep() }
-                self.dismiss(returnFocus: true)
                 return
             }
-            if copiedText {
-                guard service.copy(data, from: row.source) else {
-                    self.selectionTask = nil
-                    NSSound.beep()
-                    return
-                }
+            guard let target else {
+                _ = self.deliver?(data)
+                return
             }
-            let target = self.destination
-            let input = ModifierGesture.interactionCounter
-            self.dismiss(returnFocus: true)
-            // Wait briefly for activation, never paste into a different window
-            // after a subsequent click or keystroke.
-            Task { @MainActor in
-                let deadline = ContinuousClock.now.advanced(by: .milliseconds(500))
-                try? await Task.sleep(for: .milliseconds(55))
-                while let target, !target.isTerminated, !target.isActive, ContinuousClock.now < deadline {
-                    try? await Task.sleep(for: .milliseconds(15))
-                }
-                guard target == nil || (target?.isActive == true && input == ModifierGesture.interactionCounter) else { return }
-                if copiedText, let target {
-                    guard service.pasteCopiedHistory(to: target.processIdentifier) else { NSSound.beep(); return }
-                } else {
-                    guard deliver(data) else { NSSound.beep(); return }
-                }
+            guard !target.isTerminated, target.isActive,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
+                  input == ModifierGesture.pasteInputCounter else { return }
+            if let source {
+                guard service.copy(data, from: source) else { NSSound.beep(); return }
+                guard input == ModifierGesture.pasteInputCounter else { return }
+                if !service.pasteCopiedHistory(to: target.processIdentifier) { NSSound.beep() }
+            } else if !service.paste(data, to: target.processIdentifier) {
+                NSSound.beep()
             }
         }
     }
@@ -443,13 +451,19 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
             if code == 43 { settings(); return true }
         }
         guard mods.isEmpty, (search.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return false }
-        let index = table.selectedRow
+        let index = filtering ? pendingHighlight : table.selectedRow
+        func navigate(_ offset: Int) {
+            let next = max(0, index + offset)
+            if filtering { pendingHighlight = next }
+            else { highlight(min(rows.count - 1, next), scrollTo: true) }
+        }
         switch code {
-        case 36, 76: choose(filtering ? 0 : index)
-        case 125: highlight(min(index + 1, rows.count - 1), scrollTo: true)
-        case 126: highlight(max(index - 1, 0), scrollTo: true)
-        case 121: highlight(min(index + 10, rows.count - 1), scrollTo: true)
-        case 116: highlight(max(index - 10, 0), scrollTo: true)
+        case 36, 76:
+            if filtering { pendingChoice = .highlighted } else { choose(index) }
+        case 125: navigate(1)
+        case 126: navigate(-1)
+        case 121: navigate(10)
+        case 116: navigate(-10)
         default: return false
         }
         return true

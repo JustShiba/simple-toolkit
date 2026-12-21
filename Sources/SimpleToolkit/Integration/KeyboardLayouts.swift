@@ -111,7 +111,18 @@ final class KeyboardLayouts {
 
     private static let keyCodes = (UInt16(0)...50).filter { ![10, 36, 48, 49].contains($0) } + [10]
 
-    private static func characters(_ source: TISInputSource) -> [Character?] {
+    // Use the layout's Command layer. Dvorak and Dvorak–QWERTY ⌘ use
+    // different physical keys even though both normally type Dvorak.
+    static func commandKey(_ fallback: UInt16, in source: TISInputSource) -> UInt16 {
+        guard fallback == kVK_ANSI_V || fallback == kVK_ANSI_C else { return fallback }
+        let letter: Character = fallback == kVK_ANSI_V ? "v" : "c"
+        let map = characters(source, modifiers: [UInt32(cmdKey >> 8)])
+        guard let index = map.firstIndex(of: letter) else { return fallback }
+        return keyCodes[index]
+    }
+
+    private static func characters(_ source: TISInputSource,
+                                   modifiers: [UInt32] = [0, UInt32(shiftKey >> 8)]) -> [Character?] {
         guard let ptr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return [] }
         let data = Unmanaged<CFData>.fromOpaque(ptr).takeUnretainedValue()
         guard let bytes = CFDataGetBytePtr(data) else { return [] }
@@ -119,13 +130,13 @@ final class KeyboardLayouts {
         let keyboard = UInt32(LMGetKbdType())
         var result: [Character?] = []
         var buffer = [UniChar](repeating: 0, count: 8)
-        for shift in [UInt32(0), UInt32(shiftKey >> 8)] {
+        for flags in modifiers {
             // Prefer the ANSI grave key to the additional ISO section key
             // when both produce ё on Russian – PC.
             for code in Self.keyCodes {
                 var state: UInt32 = 0
                 var count = 0
-                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), shift, keyboard,
+                let status = UCKeyTranslate(layout, code, UInt16(kUCKeyActionDown), flags, keyboard,
                     UInt32(kUCKeyTranslateNoDeadKeysMask), &state, buffer.count, &count, &buffer)
                 let value = String(utf16CodeUnits: buffer, count: count)
                 // Russian – PC exposes Latin Ë on the ANSI tilde key in some SDKs.

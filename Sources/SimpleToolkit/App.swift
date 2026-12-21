@@ -56,6 +56,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.openWindow()
             self.controller?.showService(self.toolkit.images)
         }
+        toolkit.images.willPresent = { [weak self] in
+            guard let self else { return }
+            self.toolkit.clipboard.closeHistory()
+            // An editor launched from another app must not also bring up settings.
+            guard !NSRunningApplication.current.isActive, let settings = self.controller?.window,
+                  settings.isVisible, !settings.isMiniaturized else { return }
+            settings.orderOut(nil)
+        }
         let workspace = NSWorkspace.shared.notificationCenter
         workspace.addObserver(self, selector: #selector(settingsFocus(_:)),
                               name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -75,8 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // History owns the foreground while it is open. Do not let AppKit
-        // choose another window to restore as part of this activation.
+        // A utility window can be key without requesting the settings window.
         if !firstLaunch && !toolkit.clipboard.isShowingHistory && !toolkit.windows.isSwitching &&
             !toolkit.ruler.isPresenting && !toolkit.images.isPresenting { openWindow() }
         return false
@@ -130,7 +137,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        toolkit.access.refresh()
+        // AppKit can signal activation for a key nonactivating panel while
+        // another process still owns the menu bar and the user's document.
+        if !toolkit.clipboard.isShowingHistory { toolkit.access.refresh() }
         toolkit.shortcuts.resetGestures()
     }
 

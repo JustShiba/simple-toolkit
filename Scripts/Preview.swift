@@ -426,7 +426,7 @@ struct Preview {
         let picker = HistoryPicker(service: service) { delivered = $0; return true }
         let area = NSScreen.main!.visibleFrame
         service.present(picker, at: NSPoint(x: area.midX - 250, y: area.midY + 150))
-        precondition(!picker.panel.styleMask.contains(.nonactivatingPanel))
+        precondition(picker.panel.styleMask.contains(.nonactivatingPanel) && !picker.panel.canBecomeMain)
         precondition(picker.preview.panel.styleMask.contains(.nonactivatingPanel) && !picker.preview.panel.canBecomeKey)
         let search = picker.panel.body.subviews.compactMap { $0 as? NSSearchField }.first!
         let table = picker.panel.body.subviews.compactMap { ($0 as? NSScrollView)?.documentView as? HistoryTable }.first!

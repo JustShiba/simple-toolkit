@@ -7,9 +7,10 @@ final class ScrollEngine {
     private static let stamp: Int64 = 0x53544B534352
     private var port: CFMachPort?
     private var source: CFRunLoopSource?
-    private var timer: Timer?
+    private var stopFrames: (() -> Void)?
     private var motion = WheelMotion()
     private var origin = CGPoint.zero
+    private var targetPID: pid_t = 0
     private var flags = CGEventFlags()
     private var clickCount: UInt32 = 0
     private var mouse = ScrollProfile()
@@ -18,7 +19,7 @@ final class ScrollEngine {
     private var vertical = ScrollAxis()
     private var lastDevice: InputSurface?
     var running: Bool { port != nil }
-    var animating: Bool { timer != nil }
+    var animating: Bool { stopFrames != nil }
 
     init(mouse: ScrollProfile = ScrollProfile(), trackpad: ScrollProfile = ScrollProfile()) {
         self.mouse = mouse.validated(for: .mouse)
@@ -74,15 +75,20 @@ final class ScrollEngine {
     }
 
     func cancelMotion() {
-        timer?.invalidate()
-        timer = nil
+        stopFrames?()
+        stopFrames = nil
         motion = WheelMotion()
+        targetPID = 0
     }
 
     static func device(for event: CGEvent) -> InputSurface {
         let gesture = event.getIntegerValueField(.scrollWheelEventScrollPhase) != 0
         let inertia = event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0
-        return gesture || inertia ? .trackpad : .mouse
+        // A driver can also count accelerated line-wheel events. Only a
+        // continuous stream can identify a gesture by its count alone.
+        let sequence = event.getIntegerValueField(.scrollWheelEventScrollCount) != 0
+            && event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+        return gesture || inertia || sequence ? .trackpad : .mouse
     }
 
     /// Keep all three public representations in sync for different editors.
@@ -115,21 +121,25 @@ final class ScrollEngine {
         }
         let p = device == .mouse ? mouse : trackpad
         guard p.changesScroll, event.flags.intersection([.maskCommand, .maskControl]).isEmpty else {
-            if timer != nil { cancelMotion() }
+            if animating { cancelMotion() }
             return true
         }
-        let wheel = device == .mouse && event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0
-        guard wheel && (p.step != 0 || p.smoothing != 0 || p.speed != 100) else {
-            if timer != nil { cancelMotion() }
+        let discrete = event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0
+        guard device == .mouse && (p.step != 0 || p.smoothing != 0 || (discrete && p.speed != 100)) else {
+            if animating { cancelMotion() }
             adjust(event, profile: p)
             return true
         }
         func distance(_ point: CGEventField, _ line: CGEventField, _ fixed: CGEventField) -> Double {
             let points = Double(event.getIntegerValueField(point))
-            let precise = event.getDoubleValueField(fixed)
-            let lines = precise != 0 ? precise : Double(event.getIntegerValueField(line))
-            let value = points != 0 ? points : lines * 10
-            guard value != 0, p.step > 0, abs(value) < Double(p.step) else { return value }
+            var value = points
+            if value == 0 {
+                let precise = event.getDoubleValueField(fixed)
+                value = (precise != 0 ? precise : Double(event.getIntegerValueField(line))) * 10
+            }
+            // Some wheels report their notches in pixels. Once gestures have
+            // been ruled out the minimum step applies to those wheels too.
+            guard value != 0, abs(value) < Double(p.step) else { return value }
             return value < 0 ? -Double(p.step) : Double(p.step)
         }
         let dy = distance(.scrollWheelEventPointDeltaAxis1, .scrollWheelEventDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1)
@@ -149,22 +159,39 @@ final class ScrollEngine {
             event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(delta.x))
             return true
         }
-        if flags != event.flags || abs(origin.x - event.location.x) + abs(origin.y - event.location.y) > 24 {
+        let pid = pid_t(clamping: event.getIntegerValueField(.eventTargetUnixProcessID))
+        if animating && (targetPID != pid || clickCount != Self.clicks || flags != event.flags || moved(from: event.location)) {
             cancelMotion()
         }
+        targetPID = pid
         flags = event.flags
         origin = event.location
-        clickCount = Self.clicks
         motion.push(delta, milliseconds: p.smoothing, at: ProcessInfo.processInfo.systemUptime)
-        if timer == nil {
-            let rate = min(120, max(60, NSScreen.main?.maximumFramesPerSecond ?? 60))
-            let timer = Timer(timeInterval: 1 / Double(rate), repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.advance() }
-            }
-            self.timer = timer
-            RunLoop.main.add(timer, forMode: .common)
+        if !animating {
+            clickCount = Self.clicks
+            startFrames()
         }
         return false
+    }
+
+    private func startFrames() {
+        // Quartz uses a top-left origin on the primary display.
+        let screens = NSScreen.screens
+        let point = NSPoint(x: origin.x, y: (screens.first?.frame.maxY ?? 0) - origin.y)
+        let screen = screens.first { $0.frame.contains(point) } ?? screens.first
+        if #available(macOS 14, *), let screen {
+            let link = screen.displayLink(target: self, selector: #selector(displayFrame(_:)))
+            stopFrames = { link.invalidate() }
+            link.add(to: .main, forMode: .common)
+        } else {
+            let rate = min(120, max(60, screen?.maximumFramesPerSecond ?? 60))
+            let interval = 1 / Double(rate)
+            let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.advance(interval: interval) }
+            }
+            stopFrames = { timer.invalidate() }
+            RunLoop.main.add(timer, forMode: .common)
+        }
     }
 
     private static var clicks: UInt32 {
@@ -173,19 +200,35 @@ final class ScrollEngine {
         &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: .otherMouseDown)
     }
 
-    private func advance() {
-        guard running, motion.active, Self.clicks == clickCount, let location = CGEvent(source: nil)?.location,
-              abs(origin.x - location.x) + abs(origin.y - location.y) <= 24 else {
+    private func moved(from location: CGPoint) -> Bool {
+        abs(origin.x - location.x) + abs(origin.y - location.y) > 24
+    }
+
+    @available(macOS 14, *)
+    @objc private func displayFrame(_ link: CADisplayLink) {
+        let interval = link.targetTimestamp - link.timestamp
+        advance(interval: interval > 0 ? interval : 1.0 / 60)
+    }
+
+    private func advance(interval: Double) {
+        guard running, motion.active else {
             cancelMotion()
             return
         }
-        let delta = motion.next(at: ProcessInfo.processInfo.systemUptime)
+        let delta = motion.next(at: ProcessInfo.processInfo.systemUptime, frameInterval: interval)
         if delta != .zero, let frame = CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
                                               wheelCount: 2, wheel1: delta.y, wheel2: delta.x, wheel3: 0) {
-            frame.location = location
+            guard Self.clicks == clickCount else { cancelMotion(); return }
             frame.flags = flags
             frame.setIntegerValueField(.eventSourceUserData, value: Self.stamp)
-            frame.post(tap: .cgSessionEventTap)
+            if targetPID > 0 {
+                // Keep the tail in the window where the wheel was turned.
+                frame.location = origin
+                frame.postToPid(targetPID)
+            } else {
+                guard !moved(from: frame.location) else { cancelMotion(); return }
+                frame.post(tap: .cgSessionEventTap)
+            }
         }
         if !motion.active { cancelMotion() }
     }

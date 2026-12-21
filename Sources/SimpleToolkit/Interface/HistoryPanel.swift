@@ -108,14 +108,10 @@ final class HistoryPanel: NSPanel {
     }
 
     func showPanel() {
-        let fade = !isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let fade = !interactive && !isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if fade { alphaValue = 0.1 }
-        if interactive {
-            orderFrontRegardless()
-            makeKey()
-        } else {
-            orderFrontRegardless()
-        }
+        orderFrontRegardless()
+        if interactive { makeKey() }
         if fade {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.10
@@ -133,6 +129,8 @@ final class HistoryPanel: NSPanel {
 }
 
 final class HistoryTable: NSTableView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { false }
     var hover: ((Int) -> Void)?
     var actionsForRow: ((Int) -> NSMenu?)?
 

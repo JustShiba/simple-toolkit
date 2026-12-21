@@ -34,13 +34,16 @@ extension ModifierGesture {
     }
 
     static var interactionCounter: UInt32 {
-        // A click, scroll, or ordinary keystroke means the modifiers were used
-        // for something else. Counts reveal neither key codes nor typed text.
-        var total: UInt32 = 0
-        for type: CGEventType in [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel] {
-            total &+= CGEventSource.counterForEventType(.combinedSessionState, eventType: type)
-        }
-        return total
+        pasteInputCounter &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: .scrollWheel)
+    }
+
+    // Momentum frames can keep arriving after a click. Only new typing
+    // or another click should cancel an in-flight history selection.
+    static var pasteInputCounter: UInt32 {
+        CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+        &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: .leftMouseDown)
+        &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: .rightMouseDown)
+        &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: .otherMouseDown)
     }
 }
 
