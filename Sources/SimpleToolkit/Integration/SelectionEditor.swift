@@ -25,7 +25,9 @@ final class SelectionEditor {
                 && AXIsProcessTrusted() && !IsSecureEventInputEnabled()
         }
         guard focused() else { return false }
-        if pid != getpid(), let field = FocusedSelection.focusedElement(pid), !field.isSafeField { return false }
+        // History text is already on the system pasteboard. Match Maccy's
+        // normal paste path and let the target app handle Cmd+V. Querying its
+        // Accessibility focus here is slow and unreliable in custom editors.
         return clipboard.pasteCurrent(into: pid, stillSelected: focused)
     }
 
