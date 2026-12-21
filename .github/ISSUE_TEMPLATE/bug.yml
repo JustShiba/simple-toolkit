@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Simple Toolkit and macOS versions
-      placeholder: 1.7.1 on macOS 15, Apple Silicon
+      placeholder: 1.7.2 on macOS 15, Apple Silicon
     validations:
       required: true
   - type: textarea
