@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import ScreenCaptureKit
 import ServiceManagement
 
 @MainActor
@@ -10,6 +11,8 @@ final class Access {
     private(set) var screen = false
     private let screenCheck: () -> Bool
     private let screenRequest: () -> Bool
+    private let screenProbe: @MainActor () async -> Bool
+    private(set) var pendingScreenRequest: Task<Void, Never>?
     private let openScreenSettings: () -> Void
     private let clipboardCheck: () -> Bool
     private let defaults: UserDefaults
@@ -20,6 +23,12 @@ final class Access {
     init(defaults: UserDefaults = .standard, clipboardCheck: (() -> Bool)? = nil,
          screenCheck: @escaping () -> Bool = { CGPreflightScreenCaptureAccess() },
          screenRequest: @escaping () -> Bool = { CGRequestScreenCaptureAccess() },
+         screenProbe: @escaping @MainActor () async -> Bool = {
+             // Ask the same framework used by the ruler and window previews.
+             // No stream is started and no image or window title is read.
+             let sources = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+             return sources?.displays.isEmpty == false
+         },
          openScreenSettings: @escaping () -> Void = {
              if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
                  NSWorkspace.shared.open(url)
@@ -28,6 +37,7 @@ final class Access {
         self.defaults = defaults
         self.screenCheck = screenCheck
         self.screenRequest = screenRequest
+        self.screenProbe = screenProbe
         self.openScreenSettings = openScreenSettings
         self.screen = screenCheck()
         let readAccess = clipboardCheck ?? Self.clipboardAvailable
@@ -51,14 +61,38 @@ final class Access {
 
     func requestScreen() {
         refresh()
-        guard !screen else { return }
+        guard !screen, pendingScreenRequest == nil else { return }
         // A previous request may belong to a different build, or the user
         // may have removed the entry. Only macOS knows the current state.
         let granted = screenRequest()
         refresh()
         guard !screen else { return }
-        if !granted { openScreenSettings() }
-        watchSettings()
+        if granted { watchSettings(); return }
+        // Core Graphics may return false before macOS has registered the
+        // current copy. Finish the explicit ScreenCaptureKit request before
+        // opening the privacy pane, which otherwise may show an old list.
+        pendingScreenRequest = Task { [weak self, screenProbe] in
+            let available = await screenProbe()
+            guard let self else { return }
+            self.pendingScreenRequest = nil
+            self.refresh()
+            guard !self.screen else { return }
+            if !available { self.openScreenSettings() }
+            self.watchSettings()
+        }
+    }
+
+    struct Report {
+        let accessibility, postEvents, screen, displays: Bool
+    }
+
+    /// Run only at the user's request. Never prompt for a missing permission.
+    func report(postCheck: () -> Bool = { CGPreflightPostEventAccess() }) async -> Report {
+        refresh()
+        let displays = screen ? await screenProbe() : false
+        refresh()
+        return Report(accessibility: trusted, postEvents: trusted && postCheck(),
+                      screen: screen, displays: screen && displays)
     }
 
     func requestClipboard() {

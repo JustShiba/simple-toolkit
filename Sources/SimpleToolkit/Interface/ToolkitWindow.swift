@@ -13,6 +13,7 @@ final class ToolkitWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
     let sample = NSTextField(string: "")
     private var initialSample = ""
     var onClose: (() -> Void)?
+    var checkingPermissions = false
 
     init(toolkit: Toolkit) {
         self.toolkit = toolkit

@@ -186,7 +186,12 @@
 "Универсальный доступ" = "Accessibility";
 "Показать в Finder" = "Show in Finder";
 "Доступ уже включён?" = "Already enabled?";
-"Удалите старую запись кнопкой «−» и перетащите в список эту копию из Finder." = "Remove the old entry with “−”, then drag this copy from Finder into the list.";
+"Завершите работу через меню лисы и снова откройте эту копию." = "Quit from the fox menu, then open this copy again.";
+"Проверить доступ…" = "Check Access…";
+"Нет доступа" = "No access";
+"Работает" = "Working";
+"Доступ выдан, проверка не прошла" = "Access granted, check failed";
+"Если разрешение уже включено, завершите работу через меню лисы и снова откройте эту копию." = "If access is already enabled, quit from the fox menu and open this copy again.";
 "Буфер обмена" = "Clipboard";
 "Для истории разрешите Simple Toolkit всегда вставлять из других приложений." = "To save history, allow Simple Toolkit to always paste from other apps.";
 "Запись экрана" = "Screen Recording";

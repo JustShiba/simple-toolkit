@@ -35,7 +35,12 @@ final class Toolkit {
     let images: ImageService
     let updates: UpdateChecker
     private let editor = SelectionEditor()
-    private var waiting: Set<String> = []
+    private var waiting: Set<String> = [] {
+        didSet {
+            if waiting.isEmpty { defaults.removeObject(forKey: "access.pendingServices") }
+            else { defaults.set(waiting.sorted(), forKey: "access.pendingServices") }
+        }
+    }
     private var screenAfterAccessibility: String?
     var onChange: (() -> Void)?
     var onLanguageChange: (() -> Void)?
@@ -74,6 +79,13 @@ final class Toolkit {
         images = ImageService(defaults)
         updates = UpdateChecker(defaults: defaults)
         services = [TextService(defaults: defaults, editing: editor), clipboard, mouse, ruler, windows, awake, stats, images]
+        // macOS may quit and reopen the app before the prompt completes.
+        // Carry explicit requests across that restart, without prompting at login.
+        if let pending = defaults.stringArray(forKey: "access.pendingServices") {
+            waiting = Set(services.filter { $0.needsAccessibility || $0.needsScreen || $0.needsClipboard }
+                .map(\.id)).intersection(pending)
+            defaults.removeObject(forKey: "access.pendingServices")
+        }
         for case let utility as Utility in services {
             utility.notify = { [weak self] in self?.changed() }
         }
@@ -103,8 +115,8 @@ final class Toolkit {
         set { defaults.set(newValue, forKey: "runInBackground") }
     }
 
-    func showsWindowOnLaunch(atLogin: Bool) -> Bool {
-        !atLogin || !runsInBackground
+    func showsWindowOnLaunch(atLogin: Bool, defaultLaunch: Bool) -> Bool {
+        atLogin ? !runsInBackground : defaultLaunch
     }
 
     var needsAccess: Bool { !access.trusted && services.contains(where: \.needsAccessibility) }

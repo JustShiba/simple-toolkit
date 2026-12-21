@@ -10,6 +10,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     static func main() {
         let app = NSApplication.shared
+        if CommandLine.arguments.dropFirst().contains("--check-permissions") {
+            // Launch via "open -n" to test the installed bundle's own grants.
+            // Do not start services or read the clipboard in this mode.
+            Task { @MainActor in
+                let result = await Access().report()
+                print("accessibility=\(result.accessibility) postEvents=\(result.postEvents) " +
+                      "screen=\(result.screen) displays=\(result.displays)")
+                app.terminate(nil)
+            }
+            app.run()
+            return
+        }
         let delegate = autoreleasepool { AppDelegate() }
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
@@ -34,6 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         status.menu = menu
         statusItem = status
         toolkit.onChange = { [weak self] in self?.controller?.render() }
+        toolkit.clipboard.willPresent = { [weak self] in
+            // Ordering the panel can unhide windows hidden by ⌘H, even
+            // though the previous application keeps keyboard focus.
+            guard NSApp.isHidden else { return }
+            self?.controller?.window?.orderOut(nil)
+            self?.toolkit.images.hide()
+        }
         toolkit.clipboard.openPreferences = { [weak self] in
             guard let self else { return }
             self.openWindow()
@@ -48,8 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.openWindow()
             self.controller?.showService(self.toolkit.stats)
-            if NSApp.isHidden { NSApp.unhide(nil) }
-            self.controller?.window?.makeKeyAndOrderFront(nil)
         }
         toolkit.images.openSettings = { [weak self] in
             guard let self else { return }
@@ -60,8 +77,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             self.toolkit.clipboard.closeHistory()
             // An editor launched from another app must not also bring up settings.
-            guard !NSRunningApplication.current.isActive, let settings = self.controller?.window,
-                  settings.isVisible, !settings.isMiniaturized else { return }
+            guard NSApp.isHidden || !NSRunningApplication.current.isActive, let settings = self.controller?.window,
+                  !settings.isMiniaturized else { return }
             settings.orderOut(nil)
         }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -78,14 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toolkit.updates.schedule()
         let login = Login.wasLaunchedAtLogin
         let regular = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-        if (regular || login) && toolkit.showsWindowOnLaunch(atLogin: login) { openWindow() }
+        if toolkit.showsWindowOnLaunch(atLogin: login, defaultLaunch: regular) { openWindow() }
         firstLaunch = false
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        // A utility window can be key without requesting the settings window.
-        if !firstLaunch && !toolkit.clipboard.isShowingHistory && !toolkit.windows.isSwitching &&
-            !toolkit.ruler.isPresenting && !toolkit.images.isPresenting { openWindow() }
+        // A reopen event targets the app itself, even when the editor is visible.
+        // Utility shortcuts and panel focus changes do not come through here.
+        if !firstLaunch { openWindow() }
         return false
     }
 
@@ -127,6 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if notification.name == NSWorkspace.didDeactivateApplicationNotification {
             toolkit.mouse.engine.cancelMotion()
             toolkit.clipboard.appLostFocus(app)
+        } else if app.processIdentifier == getpid(), app.isActive, !firstLaunch, !NSApp.isHidden,
+                  let window = controller?.window, !window.isVisible || window.isMiniaturized,
+                  !toolkit.clipboard.isShowingHistory, !toolkit.images.isPresenting,
+                  !toolkit.windows.isSwitching, !toolkit.ruler.isPresenting {
+            // Switching back with ⌘Tab may activate the process without a
+            // reopen event. Restore an existing window only on a real switch.
+            controller?.presentInForeground()
         }
         guard app.bundleIdentifier == "com.apple.systempreferences" else { return }
         if notification.name == NSWorkspace.didActivateApplicationNotification {
@@ -151,8 +175,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toolkit.shutDown()
     }
 
-    @objc private func openWindow() {
+    private func openWindow() {
         toolkit.clipboard.closeHistory()
+        toolkit.windows.close()
+        toolkit.ruler.dismiss(returnFocus: false)
         toolkit.access.refresh()
         if controller == nil {
             NSApp.setActivationPolicy(.regular)
@@ -171,10 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             controller = newWindow
         }
-        if let window = controller?.window, window.isMiniaturized { window.deminiaturize(nil) }
-        controller?.showWindow(nil)
-        if #available(macOS 14, *) { NSApp.activate() }
-        else { NSApp.activate(ignoringOtherApps: true) }
+        controller?.presentInForeground()
     }
 
     @objc private func preferences() {

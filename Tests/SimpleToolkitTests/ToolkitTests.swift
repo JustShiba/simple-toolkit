@@ -55,18 +55,21 @@ private func temporaryDefaults(_ body: (UserDefaults) -> Void) {
     }
 }
 
-@Test @MainActor func backgroundModeSurvivesRestartAndOnlyHidesTheLoginWindow() {
+@Test @MainActor func manualLaunchOpensSettingsAndServicesStayInTheBackground() {
     temporaryDefaults { defaults in
         let access = Access(defaults: defaults, clipboardCheck: { false }, check: { false })
         let toolkit = Toolkit(defaults: defaults, access: access)
         #expect(toolkit.runsInBackground)
-        #expect(!toolkit.showsWindowOnLaunch(atLogin: true))
-        #expect(toolkit.showsWindowOnLaunch(atLogin: false))
+        #expect(!toolkit.showsWindowOnLaunch(atLogin: true, defaultLaunch: true))
+        #expect(!toolkit.showsWindowOnLaunch(atLogin: true, defaultLaunch: false))
+        #expect(toolkit.showsWindowOnLaunch(atLogin: false, defaultLaunch: true))
+        #expect(!toolkit.showsWindowOnLaunch(atLogin: false, defaultLaunch: false))
         toolkit.runsInBackground = false
         let reopened = Toolkit(defaults: defaults, access: access)
         #expect(!reopened.runsInBackground)
-        #expect(reopened.showsWindowOnLaunch(atLogin: true))
-        #expect(reopened.showsWindowOnLaunch(atLogin: false))
+        #expect(reopened.showsWindowOnLaunch(atLogin: true, defaultLaunch: false))
+        #expect(reopened.showsWindowOnLaunch(atLogin: false, defaultLaunch: true))
+        #expect(!reopened.showsWindowOnLaunch(atLogin: false, defaultLaunch: false))
         reopened.runsInBackground = true
         #expect(toolkit.runsInBackground)
         #expect(!toolkit.clipboard.isEnabled)
@@ -287,23 +290,56 @@ private func temporaryDefaults(_ body: (UserDefaults) -> Void) {
     }
 }
 
-@Test @MainActor func screenRequestRetriesAfterAnOldBuildOrRemovedPermission() {
+@Test @MainActor func screenRequestRetriesAfterAnOldBuildOrRemovedPermission() async {
+    let name = "local.simpletoolkit.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: name)!
+    defer { defaults.removePersistentDomain(forName: name) }
+    defaults.set(true, forKey: "access.screen.requested")
+    var requests = 0, probes = 0, settings = 0
+    var granted = false
+    let access = Access(defaults: defaults, clipboardCheck: { true }, screenCheck: { granted },
+                        screenRequest: { requests += 1; return false },
+                        screenProbe: { probes += 1; return probes == 2 },
+                        openScreenSettings: { settings += 1 }, check: { false })
+    let missing = await access.report()
+    #expect(!missing.screen && requests == 0 && probes == 0)
+    access.requestScreen()
+    access.requestScreen()
+    #expect(requests == 1 && settings == 0)
+    await access.pendingScreenRequest?.value
+    access.settingsClosed()
+    #expect(probes == 1 && settings == 1 && !access.screen)
+    access.requestScreen()
+    granted = true
+    await access.pendingScreenRequest?.value
+    access.settingsClosed()
+    access.requestScreen()
+    #expect(access.screen && requests == 2 && probes == 2 && settings == 1)
+}
+
+@Test @MainActor func permissionReportChecksUsableAccessSeparately() async {
+    let access = Access(clipboardCheck: { true }, screenCheck: { true }, screenProbe: { false }, check: { true })
+    let report = await access.report(postCheck: { false })
+    #expect(report.accessibility && !report.postEvents)
+    #expect(report.screen && !report.displays)
+}
+
+@Test @MainActor func screenApprovalCanRestartTheAppBeforeTheServiceStarts() {
     temporaryDefaults { defaults in
-        defaults.set(true, forKey: "access.screen.requested")
-        var requests = 0, settings = 0
-        var granted = false
-        let access = Access(defaults: defaults, clipboardCheck: { true }, screenCheck: { granted },
-                            screenRequest: { requests += 1; return granted },
-                            openScreenSettings: { settings += 1 }, check: { false })
-        #expect(requests == 0)
-        access.requestScreen()
-        access.settingsClosed()
-        access.requestScreen()
-        #expect(requests == 2 && settings == 2 && !access.screen)
-        granted = true
-        access.settingsClosed()
-        access.requestScreen()
-        #expect(access.screen && requests == 2 && settings == 2)
+        let denied = Access(defaults: defaults, clipboardCheck: { true }, screenCheck: { false },
+                            screenRequest: { true }, screenProbe: { false }, check: { true })
+        let first = Toolkit(defaults: defaults, access: denied)
+        first.setEnabled(true, for: first.ruler)
+        #expect(!first.isActive(first.ruler))
+        denied.settingsClosed()
+        first.shutDown()
+        let granted = Access(defaults: defaults, clipboardCheck: { true }, screenCheck: { true }, check: { true })
+        let next = Toolkit(defaults: defaults, access: granted)
+        next.changed()
+        #expect(next.isActive(next.ruler))
+        #expect(!next.isActive(next.windows))
+        #expect(defaults.object(forKey: "access.pendingServices") == nil)
+        next.shutDown()
     }
 }
 

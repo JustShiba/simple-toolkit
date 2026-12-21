@@ -28,6 +28,7 @@ final class ClipboardService: ToolkitService {
         picker?.dismiss()
         picker = nil
     }
+    var willPresent: (() -> Void)?
     var openPreferences: (() -> Void)?
     var imagesEnabled: (() -> Bool)?
     var editImage: ((ClipPayload, Bool) -> Void)?
@@ -236,6 +237,7 @@ final class ClipboardService: ToolkitService {
 
     func present(_ window: HistoryPicker, at point: NSPoint, destination: NSRunningApplication? = nil) {
         picker?.dismiss()
+        if destination != nil { willPresent?() }
         picker = window
         window.show(at: point, destination: destination)
     }

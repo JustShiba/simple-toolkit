@@ -3,7 +3,7 @@
 "login" = "Starts Simple Toolkit when you sign in to your Mac. With background mode enabled, it starts without opening the main window.";
 "background" = "Keeps shortcuts and services running after the main window closes. Choose Quit from the fox menu to stop the app completely.";
 "accessibility" = "Allows the app to edit selections, paste items, adjust scrolling and control other apps’ windows. These services require this permission.";
-"accessFix" = "After a move, macOS may still list the old copy. Reveal the current copy in Finder and add it to the list of allowed apps.";
+"accessFix" = "Quit from the fox menu before updating. Closing the window can leave the old version running in the background. Click Check Access in Settings to see the path of the running copy.";
 "clipboardAccess" = "Automatic history needs permission to read the clipboard without prompting each time. You can paste images into the editor manually without enabling history.";
 "screenAccess" = "The ruler captures one screen image. Previews capture windows while the panel is visible. Captures are not saved to files.";
 "text" = "Select text in an editable field, press the shortcut and release all keys. Layout and case conversion can be enabled separately.";

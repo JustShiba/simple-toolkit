@@ -89,10 +89,7 @@ final class ImageService: Utility {
             new.onClose = { [weak self] in self?.editor = nil }
             editor = new
         }
-        if editor?.window?.isMiniaturized == true { editor?.window?.deminiaturize(nil) }
-        editor?.showWindow(nil)
-        if #available(macOS 14, *) { NSApp.activate() }
-        else { NSApp.activate(ignoringOtherApps: true) }
+        editor?.presentInForeground()
         if !urls.isEmpty { editor?.add(urls) }
     }
 

@@ -57,6 +57,8 @@ Files and clipboard history stay on your Mac. There is no account, cloud sync or
 
 **Settings → Updates** checks the latest stable GitHub release. Automatic checks are off by default. If enabled, the app checks once a day while running. Open the release page, quit Simple Toolkit from the fox menu, and replace the old app. Your settings and history are kept separately.
 
+If a tool stops responding after an update, open **Settings → About → Check Access**. Check the path of the running copy, Accessibility and Screen Recording. You can request missing permissions there. If macOS asks you to restart, choose **Quit** in the fox menu and reopen the copy in Applications.
+
 ## Build from source
 
 On a Mac with Swift 6.3 and the macOS 26.5 SDK (Xcode 26.5 or matching Command Line Tools), run the following from the repository root.

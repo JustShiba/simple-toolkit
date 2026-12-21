@@ -44,7 +44,7 @@ extension ToolkitWindow {
                     NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                 }
                 reveal.controlSize = .small
-                rows.append(UI.row(L("Доступ уже включён?"), help: "accessFix", detail: L("Удалите старую запись кнопкой «−» и перетащите в список эту копию из Finder."), controls: [reveal]))
+                rows.append(UI.row(L("Доступ уже включён?"), help: "accessFix", detail: L("Завершите работу через меню лисы и снова откройте эту копию."), controls: [reveal]))
             }
         }
         if !access.canReadClipboard && (service?.needsClipboard ?? toolkit.needsClipboardAccess) {
@@ -97,6 +97,7 @@ extension ToolkitWindow {
                    icon: UI.icon("power"), controls: [login]),
             UI.row(L("Работать в фоне"), help: "background", icon: UI.icon("menubar.rectangle"), controls: [background])
         ])
+        let permissions = ActionButton(L("Проверить доступ…")) { [weak self] in self?.checkPermissions() }
         let quit = ActionButton(L("Завершить работу")) { NSApp.terminate(nil) }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let note = toolkit.runsInBackground
@@ -127,9 +128,49 @@ extension ToolkitWindow {
                    icon: UI.icon("clock"), controls: [automatic], height: 58)
         ])))
         sections.append(UI.section(L("О приложении"), UI.group([
-            UI.row("Simple Toolkit", detail: L("Версия ") + version, controls: [quit])
+            UI.row("Simple Toolkit", detail: L("Версия ") + version, controls: [permissions, quit])
         ])))
         return UI.column(sections, spacing: 24)
+    }
+
+    private func checkPermissions() {
+        guard !checkingPermissions else { return }
+        checkingPermissions = true
+        Task { [weak self, access = toolkit.access] in
+            let report = await access.report()
+            guard let self else { return }
+            self.checkingPermissions = false
+            guard let window = self.window, window.isVisible, window.attachedSheet == nil else { return }
+            let alert = NSAlert()
+            alert.messageText = L("Разрешения")
+            func status(_ granted: Bool, _ working: Bool) -> String {
+                if !granted { return L("Нет доступа") }
+                return working ? L("Работает") : L("Доступ выдан, проверка не прошла")
+            }
+            var lines = [
+                L("Универсальный доступ") + " — " + status(report.accessibility, report.postEvents),
+                L("Запись экрана") + " — " + status(report.screen, report.displays),
+                "", Bundle.main.bundleURL.path
+            ]
+            if !report.postEvents || !report.displays {
+                lines += ["", L("Если разрешение уже включено, завершите работу через меню лисы и снова откройте эту копию.")]
+            }
+            alert.informativeText = lines.joined(separator: "\n")
+            alert.addButton(withTitle: L("Закрыть"))
+            var requests: [() -> Void] = []
+            if !report.accessibility {
+                alert.addButton(withTitle: L("Универсальный доступ"))
+                requests.append { access.request() }
+            }
+            if !report.screen {
+                alert.addButton(withTitle: L("Запись экрана"))
+                requests.append { access.requestScreen() }
+            }
+            alert.beginSheetModal(for: window) { response in
+                let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue - 1
+                if requests.indices.contains(index) { requests[index]() }
+            }
+        }
     }
 }
 
