@@ -53,7 +53,7 @@ final class HistoryPanel: NSPanel {
     let interactive: Bool
     var handleKey: ((NSEvent) -> Bool)?
     override var canBecomeKey: Bool { interactive }
-    override var canBecomeMain: Bool { interactive }
+    override var canBecomeMain: Bool { false }
     var body: NSView {
         if #available(macOS 26, *), let glass = contentView as? NSGlassEffectView,
            let content = glass.contentView { return content }
@@ -62,9 +62,9 @@ final class HistoryPanel: NSPanel {
 
     init(interactive: Bool) {
         self.interactive = interactive
-        // The search panel must actually receive text input from the window
-        // server. Only the read-only preview can be nonactivating.
-        super.init(contentRect: .zero, styleMask: interactive ? [.borderless] : [.borderless, .nonactivatingPanel],
+        // A key-capable nonactivating panel receives search input without
+        // activating Simple Toolkit or disturbing the frontmost application.
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isRestorable = false
@@ -111,8 +111,8 @@ final class HistoryPanel: NSPanel {
         let fade = !isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if fade { alphaValue = 0.1 }
         if interactive {
-            makeKeyAndOrderFront(nil)
-            makeMain()
+            orderFrontRegardless()
+            makeKey()
         } else {
             orderFrontRegardless()
         }

@@ -21,6 +21,7 @@ final class ToolkitWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = toolkit.runsInBackground
         window.delegate = self
         window.titlebarAppearsTransparent = true
         window.toolbarStyle = .unified
@@ -136,6 +137,7 @@ final class ToolkitWindow: NSWindowController, NSWindowDelegate, NSToolbarDelega
 
     func render() {
         guard let window else { return }
+        window.hidesOnDeactivate = toolkit.runsInBackground
         sample.placeholderString = L("Введите текст и выделите его")
         sample.setAccessibilityLabel(L("Проверка сочетаний"))
         sidebar.update(active: toolkit.services.filter { toolkit.isActive($0) }, selection: selectedService)

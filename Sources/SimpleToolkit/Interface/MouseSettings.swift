@@ -120,20 +120,20 @@ extension MouseService {
         var rows = [number(L("Скорость прокрутки"), "speed", \.speed, 25...600, step: 5, unit: "%")]
         if device == .mouse {
             rows.append(number(L("Шаг колеса"), "step", \.step, 0...150, step: 5, unit: L(" пт"), zero: L("Авто")))
-            rows.append(number(L("Плавность"), "smoothing", \.smoothing, 0...300, step: 10, unit: L(" мс"), zero: L("Выкл.")))
+            rows.append(number(L("Плавность"), "smoothing", \.smoothing, 0...300, step: 5, unit: L(" мс"), zero: L("Выкл.")))
         } else {
             rows.append(number(L("Инерция"), "momentum", \.momentum, 0...200, step: 5, unit: "%", zero: L("Выкл.")))
         }
         rows.append(toggle(L("Реверс по вертикали"), "reverseVertical", \.reverseVertical))
         rows.append(toggle(L("Реверс по горизонтали"), "reverseHorizontal", \.reverseHorizontal))
         let help = device == .mouse
-            ? L("Стандартный профиль использует скорость 270%, шаг 35 пт и плавность 100 мс. Это близко к настройкам Mos. Меньшая длительность даёт более быстрый отклик.")
+            ? L("Шаг — минимальное расстояние за деление, крупные импульсы сохраняют свой размер. Для профиля Mos 35 пт и 300% соответствуют Step 35 и Speed 3.00. Плавность 115 мс близка к Duration 3.9.")
             : L("Инерция задаёт прокрутку после отрыва пальцев. Сенсорные мыши с жестами могут использовать этот профиль.")
         let preset: ActionButton? = device == .mouse ? ActionButton(L("Быстрый профиль")) { [weak controller] in
             self.edit(.mouse) {
-                $0.speed = 270
+                $0.speed = 300
                 $0.step = 35
-                $0.smoothing = 100
+                $0.smoothing = 115
             }
             controller?.render()
         } : nil

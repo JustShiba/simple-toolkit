@@ -129,7 +129,7 @@ final class ScrollEngine {
             let precise = event.getDoubleValueField(fixed)
             let lines = precise != 0 ? precise : Double(event.getIntegerValueField(line))
             let value = points != 0 ? points : lines * 10
-            if value == 0 || p.step == 0 { return value }
+            guard value != 0, p.step > 0, abs(value) < Double(p.step) else { return value }
             return value < 0 ? -Double(p.step) : Double(p.step)
         }
         let dy = distance(.scrollWheelEventPointDeltaAxis1, .scrollWheelEventDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1)

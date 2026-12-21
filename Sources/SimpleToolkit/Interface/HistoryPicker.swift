@@ -125,15 +125,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
             return
         }
         if destination.processIdentifier == getpid() { previousWindow = NSApp.keyWindow }
-        NotificationCenter.default.addObserver(self, selector: #selector(ensureKeyboardFocus),
-                                               name: NSApplication.didBecomeActiveNotification, object: NSApp)
-        // Activation orders both the main and key window to the front.
-        // Assign both roles before activating so settings stay where they were.
         panel.showPanel()
-        if !NSApp.isActive {
-            if #available(macOS 14, *) { NSApp.activate() }
-            else { NSApp.activate(ignoringOtherApps: true) }
-        }
         ensureKeyboardFocus()
         DispatchQueue.main.async { [weak self] in self?.ensureKeyboardFocus() }
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -147,7 +139,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
     }
 
     @objc private func ensureKeyboardFocus() {
-        guard !closed, !menuTracking, NSApp.isActive else { return }
+        guard !closed, !menuTracking else { return }
         if !panel.isKeyWindow { panel.makeKey() }
         if search.currentEditor() == nil || panel.firstResponder !== search.currentEditor() {
             panel.makeFirstResponder(search)
@@ -165,13 +157,9 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
         NotificationCenter.default.removeObserver(self)
         panel.delegate = nil
         preview.panel.orderOut(nil)
-        if returnFocus, NSApp.isActive, let destination, !destination.isTerminated {
-            if destination.processIdentifier == getpid() {
-                if previousWindow?.isVisible == true { previousWindow?.makeKey() }
-            } else {
-                if #available(macOS 14, *) { NSApp.yieldActivation(to: destination) }
-                destination.activate(options: [])
-            }
+        if returnFocus, destination?.processIdentifier == getpid(), NSApp.isActive,
+           previousWindow?.isVisible == true {
+            previousWindow?.makeKey()
         }
         panel.orderOut(nil)
         didClose?()
@@ -404,7 +392,7 @@ final class HistoryPicker: NSObject, NSWindowDelegate, NSMenuDelegate, NSSearchF
             Task { @MainActor in
                 let deadline = ContinuousClock.now.advanced(by: .milliseconds(500))
                 try? await Task.sleep(for: .milliseconds(55))
-                while let target, !target.isActive, NSApp.isActive, ContinuousClock.now < deadline {
+                while let target, !target.isTerminated, !target.isActive, ContinuousClock.now < deadline {
                     try? await Task.sleep(for: .milliseconds(15))
                 }
                 guard target == nil || (target?.isActive == true && input == ModifierGesture.interactionCounter) else { return }

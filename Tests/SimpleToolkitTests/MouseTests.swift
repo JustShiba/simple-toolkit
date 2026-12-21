@@ -34,9 +34,9 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
 @Test func scrollSpeedSupportsMosLikeBoostRange() {
     #expect(ScrollProfile(speed: 600).validated(for: .mouse).speed == 600)
     #expect(ScrollProfile(speed: 800).validated(for: .mouse).speed == 600)
-    #expect(ScrollProfile.defaults(for: .mouse).speed == 270)
+    #expect(ScrollProfile.defaults(for: .mouse).speed == 300)
     #expect(ScrollProfile.defaults(for: .mouse).step == 35)
-    #expect(ScrollProfile.defaults(for: .mouse).smoothing == 100)
+    #expect(ScrollProfile.defaults(for: .mouse).smoothing == 115)
     #expect(ScrollProfile.defaults(for: .trackpad) == ScrollProfile())
 }
 
@@ -81,6 +81,16 @@ private func scroll(pixels: Bool = false, y: Int32 = 3, x: Int32 = 0, phase: Int
         #expect(engine.process(zoom))
         #expect(zoom.getIntegerValueField(.scrollWheelEventDeltaAxis1) == 3)
     }
+}
+
+@Test @MainActor func wheelStepSetsMinimumWithoutClampingFastDeltas() {
+    let engine = ScrollEngine(mouse: .init(speed: 100, step: 35))
+    let belowStep = scroll(y: 3)
+    let aboveStep = scroll(y: 8)
+    #expect(engine.process(belowStep))
+    #expect(belowStep.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 35)
+    #expect(engine.process(aboveStep))
+    #expect(aboveStep.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) == 80)
 }
 
 @Test @MainActor func momentumPreservesGestureBoundariesAndFractionalMotion() {

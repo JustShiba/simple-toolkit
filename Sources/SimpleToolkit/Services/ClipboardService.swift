@@ -219,7 +219,7 @@ final class ClipboardService: ToolkitService {
 
     func showHistory() {
         if let picker {
-            let active = picker.panel.isVisible && picker.panel.isKeyWindow && NSApp.isActive
+            let active = picker.panel.isVisible && picker.panel.isKeyWindow
             picker.dismiss(returnFocus: active)
             if active { return }
         }

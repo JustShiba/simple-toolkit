@@ -126,6 +126,13 @@ private func location() -> URL {
     #expect(ClipboardReader.capture(board, revision: board.changeCount - 1, app: notes, ignored: [], budget: 10) == nil)
 }
 
+@Test @MainActor func historyPanelIsKeyCapableWithoutActivatingItsApp() {
+    let panel = HistoryPanel(interactive: true)
+    #expect(panel.styleMask.contains(.nonactivatingPanel))
+    #expect(panel.canBecomeKey)
+    #expect(!panel.canBecomeMain)
+}
+
 @Test @MainActor func captureAndPastePreserveFormatsAndLastCopy() throws {
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }

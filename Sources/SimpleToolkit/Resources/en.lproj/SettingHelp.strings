@@ -22,8 +22,8 @@
 "mouse.reset" = "Reset restores system tracking speed and default scrolling for the selected device only.";
 "mouse.pointer" = "Adjusts pointer sensitivity. A higher value moves the pointer farther for the same movement. Reset restores Auto.";
 "mouse.speed" = "Increases or reduces scrolling. 100% keeps the original speed, 300% triples the distance, and 600% gives the maximum boost.";
-"mouse.step" = "Minimum distance per wheel notch. The default profile uses 35 pt and 270% speed. Auto uses the step supplied by macOS.";
-"mouse.smoothing" = "Spreads each wheel movement over time. More milliseconds make scrolling smoother and longer. Set it to zero for an immediate response.";
+"mouse.step" = "Minimum distance per wheel notch. Larger impulses keep their original size. The Mos profile in the screenshot uses 35 pt.";
+"mouse.smoothing" = "Smoothly moves accumulated scrolling toward its target. About 115 ms is close to Mos Duration 3.9. Zero disables animation.";
 "mouse.momentum" = "Controls how far scrolling continues after you lift your fingers. 100% keeps macOS momentum. 0% stops immediately.";
 "mouse.reverseVertical" = "Reverses up and down relative to macOS for this device only. Horizontal scrolling is unchanged.";
 "mouse.reverseHorizontal" = "Reverses left and right scrolling for the selected device only. Vertical scrolling is unchanged.";

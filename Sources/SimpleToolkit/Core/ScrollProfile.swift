@@ -19,7 +19,7 @@ struct ScrollProfile: Equatable, Codable {
         guard device == .mouse else { return Self() }
         // Mos-like wheel normalization and short interpolation make a single
         // notch travel farther while keeping rapid wheel input responsive.
-        return Self(speed: 270, step: 35, smoothing: 100)
+        return Self(speed: 300, step: 35, smoothing: 115)
     }
 
     var changesScroll: Bool {
@@ -61,7 +61,8 @@ struct WheelMotion {
     mutating func push(_ delta: SIMD2<Int32>, milliseconds: Int, at now: Double) {
         if !active || now >= deadline { remaining = .zero; lastTime = now }
         duration = Double(max(1, milliseconds)) / 1000
-        deadline = now + duration
+        // Keep the frame stream alive until the interpolation tail is nearly gone.
+        deadline = now + 5 * duration
         for axis in 0..<2 where delta[axis] != 0 {
             let value = Double(delta[axis])
             if remaining[axis] * value < 0 { remaining[axis] = 0 }
@@ -71,7 +72,7 @@ struct WheelMotion {
 
     mutating func next(at now: Double) -> SIMD2<Int32> {
         guard active else { return .zero }
-        let amount = now >= deadline ? 1 : 1 - exp(-4 * max(0, now - lastTime) / duration)
+        let amount = now >= deadline ? 1 : 1 - exp(-max(0, now - lastTime) / duration)
         lastTime = now
         var output = SIMD2<Int32>.zero
         for axis in 0..<2 {

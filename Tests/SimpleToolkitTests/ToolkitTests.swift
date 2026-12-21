@@ -26,13 +26,13 @@ private func temporaryDefaults(_ body: (UserDefaults) -> Void) {
     }
 }
 
-@Test @MainActor func historySearchAndPreviewHaveDistinctKeyboardPolicies() {
+@Test @MainActor func historySearchAcceptsKeysWithoutActivatingItsApp() {
     _ = NSApplication.shared
     let search = HistoryPanel(interactive: true)
     let preview = HistoryPanel(interactive: false)
-    #expect(search.canBecomeKey && search.canBecomeMain && !search.becomesKeyOnlyIfNeeded)
+    #expect(search.canBecomeKey && !search.canBecomeMain && !search.becomesKeyOnlyIfNeeded)
     #expect(!preview.canBecomeMain)
-    #expect(!search.styleMask.contains(.nonactivatingPanel))
+    #expect(search.styleMask.contains(.nonactivatingPanel))
     #expect(!preview.canBecomeKey && preview.styleMask.contains(.nonactivatingPanel))
     #expect(Brand.menuIcon().isTemplate)
     if #available(macOS 26, *), !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
